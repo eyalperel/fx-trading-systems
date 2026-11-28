@@ -65,3 +65,12 @@ variant. Project-wide full-strategy variants: 2 (unchanged). Confirmation set un
 The trend-timing line closes on the dev set. Open directions (none chosen): (c) volatility, the one property that persists in
 every dev market measured (H(|r|) 0.66-0.85), e.g. volatility-based sizing or regime filters; or stopping price-timing research
 on this dev set.
+
+## Correction (2026-11-28, after N7 was planned)
+
+The "H(|r|) 0.66-0.85" above combines two measurements: the August cycle study's DFA (EUR/USD D1 0.658, BTC H4 0.766;
+PROJECT_STATE §3) and the PREM1 / PREM2 stochvol calibrations (EUR/USD 0.821, AUD/USD 0.851, EUR/JPY 0.730, BTC H4 0.845;
+criteria records). (b) All six are above 0.5, so "volatility persists on every dev market" stands; (b) the same market gives
+different values (EUR/USD 0.658 vs 0.821: other data file and DFA run, as noted in PREM1), so the range is not one
+measurement. No verdict changes. Decision N7: V1 (PREM3, volatility-regime-conditioned premise test) + S (stop if no flag);
+see PROJECT_STATE.
