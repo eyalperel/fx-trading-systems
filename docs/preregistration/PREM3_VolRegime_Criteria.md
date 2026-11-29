@@ -186,3 +186,50 @@ Premise test: 2 families x 10 z-scores (5 q x 2 regimes); 1 regime definition. N
 full-strategy variants: 2 (unchanged); C1-only readings unchanged.
 
 ## Amendments
+
+### Amendment 1 — clarifications found while writing the build, 2026-11-29, before any run (no data read, no VR computed)
+
+Each item fixes a reading the criteria text leaves open; none changes a decision. Written before `tools/prem3.py` was run on
+any real or surrogate data.
+
+- **A1.1 Planting labels.** "Memory is added only on bars whose label known at t - 1 is R" uses the labels of the unplanted
+  surrogate r* (equal to the real labels, since |r*_t| = |e_t|); the labels used to **score** the planted series are
+  recomputed on x (decision 6, unchanged). Reason: labels computed causally on x while planting need a rolling median per bar
+  per draw inside the recursion (impractical); r*'s labels are the planted series' unplanted component and are known at t - 1.
+  (c) Effect: the planted regime and the scored regime differ only where the plant itself moves sigma_t across its median;
+  measured as the leakage row.
+- **A1.2 Trailing median window** = the 252 (D1) / 2,190 (H4) sigma values ending at t, sigma_t included (all known at the
+  close of t). Median of an even count = mean of the middle two (numpy convention).
+- **A1.3 Indexing.** In return index i (r_i ends at bar i + 1): sigma_i uses e_{i-19..i} (D1; e_{i-119..i} H4); a window
+  starting at return t uses the label at return t - 1. First labelled return: index 20 + 252 - 2 = 270 (D1), 120 + 2,190 - 2 =
+  2,308 (H4); first usable window start one later.
+- **A1.4 FX thirds** are each pair's own thirds (by its own return count, as PREM2's split); D_R,k(q) = mean over the 3 pairs
+  of each pair's third-k VR_R,k(q) - 1.
+- **A1.5 Seeds and runs.** The null, stochvol and positive-control runs are made per family (FX, BTC), each with the seed of
+  decision 6 (FX pairs drawn in the order EUR/USD, AUD/USD, EUR/JPY within each draw, as PREM1). The cancellation check (seed
+  not listed in decision 6) uses `default_rng(20261215)`.
+- **A1.6 Cancellation, whole-history arm.** PREM1's / PREM2's committed random-sign null files and flag rules, unchanged
+  (sha256 prefixes checked as in their reads); "flags" = any q, any sign. PREM3 arm: a draw passes when it is flagged in H with
+  + and in L with -.
+- **A1.7 Leakage row** = share of draws planted in R that are flagged in the other regime with any sign.
+
+## Record: build (run order 2) — 2026-11-29, before any run
+
+- **Provenance:** `tools/prem3.py` and `tools/tests/test_prem3.py` written in the planning chat after the criteria commit
+  `8f179d1`; Amendment 1 written before the code. No `analysis/prem3/` output exists; nothing run on real or surrogate data
+  (only synthetic series in the tests).
+- **Reuse:** data loaders, sign / stochvol surrogates, PREM1 / PREM2 estimators, null statistics and flag rules (cancellation
+  whole-history arm) from `tools/prem1.py` / `tools/prem2.py`, unchanged.
+- **Reviewed against this file:** constants (q, 20-day / 1-year windows, 2,000 / 200 draws, 97.5th percentile, seeds, ladders:
+  test `test_constants_match_criteria`); labels from de-meaned r (real) and as drawn (surrogates), strict >, A1.2 / A1.3;
+  A-1 statistic with labels at t - 1 and thirds by window start; family pooling; flag rules with blocked rows named
+  (pair / episode); planting per A1.1, scoring labels recomputed; detection = planted regime and sign; bounds both signs;
+  cancellation kappa = max of the H / L momentum bounds, pass rule as decision 6 / A1.6; leakage as A1.7; outputs exclusive
+  create; every input sha256-checked before `cancel` and `read`; real labelled VRs computed in `read` only (K5).
+- **One build change:** sigma uses direct window sums, not a running cumsum (a test with constant |r| caught rounding that
+  turned exact ties into H; decision 1's strict > now holds on ties).
+- **K4 extended:** U1 is also checked on the real series in `k4` (unlabelled VRs only, which PREM1 / PREM2 published; K5
+  unaffected).
+- **Guards seen to fire (rule 4):** four mutants of `prem3.py`, each caught by the tests: M1 window label at t (look-ahead),
+  M2 median one step late, M3 FX thirds rule dropped, M4 planting on every bar. File restored and byte-identical.
+- **Tests:** PREM3 33 / 33; all tools tests 258 / 258 OK (VM shell, python 3.10, numpy 2.2.6).
