@@ -329,3 +329,31 @@ that extension cannot sensibly reach.
   family); new `test_explosive_rows_never_count`; constants test covers `LADDER_EXT` / `EXPLOSIVE`; files list accepts the six
   non-cancel roles. Mutants M5 (explosive rows counted) and M6 (cancellation kappa >= 1.0 allowed) both caught; file restored.
   PREM3 34 / 34, all tools tests 259 / 259 OK.
+
+## Record: FX ladder extension (A2.1) — 2026-11-30, before any real labelled VR
+
+- `PREM3_fx_pc_ext.csv`, 1,600 rows (mom +-0.80 / +-1.00 x H, L x 200), sha256
+  **1aaf383ce0af33a375c5cb0c5db536f6f340950cd716d1ce261567c1854e183e**.
+- (b) Momentum rates (+ / -): H 0.80 1.000 / 0.990, 1.00 explosive / 1.000; L 0.80 1.000 / 0.990, 1.00 explosive / 1.000.
+- (b) FX momentum bounds (base + extension, A2.2): **H both 0.80** (trend 0.40, reversal 0.80); **L both 0.80** (trend 0.40,
+  reversal 0.80). FX cancellation kappa (A2.4) = max(0.40, 0.80) = **0.80**: demonstrable.
+- (b) Leakage: H-planted 0.932 / 0.980 at 0.80 / 1.00; L-planted 0.475 / 0.505 (was 0.107 at 0.60). (c) Strong plants move
+  sigma itself, so memory reaches windows labelled in the other regime both ways; covered by A2.5.
+- Predictions made before the run: reversal side >= 90% at -0.80 in both regimes, bounds 0.80 / 0.80, cancellation kappa 0.80
+  demonstrable, H leakage > 85% at 0.80: **all met**.
+
+## Record: BTC ladder extension (A2.1) — 2026-11-30, before any real labelled VR
+
+- `PREM3_btc_pc_ext.csv`, 5,600 rows (ar1 +-0.16 .. +-0.30, mom +-0.80 .. +-1.20, x H, L x 200), sha256
+  **e0b07157f5dc5dfab3b16ec8218ee3321851dea72425631eb0d35a29137266b9**; no non-finite value in any row (explosive rows
+  included).
+- (b) Rates (+ / -): ar1 H 0.16 0.980 / 0.890, 0.20 1.000 / 0.995; ar1 L 0.25 0.960 / 0.625, 0.30 1.000 / 0.825; mom H 0.80
+  1.000 / 0.035, -1.00 0.030, -1.20 0.095; mom L 0.80 0.955 / 0.000, -1.00 / -1.20 0.000.
+- (b) BTC bounds (base + extension, A2.2 / A2.3): **ar1 H both 0.20** (trend 0.16, reversal 0.20); **ar1 L both > 0.30**
+  (trend 0.25, reversal > 0.30); **mom H both > 1.20** (trend 0.60, reversal > 1.20); **mom L both > 1.20** (trend 0.80,
+  reversal > 1.20). **BTC cancellation: not demonstrable** (A2.4: no L reversal-side bound). (c) PREM3 is effectively blind
+  to reversal-type momentum on BTC (0-9.5% detected at -0.60 .. -1.20 in both regimes): a BTC no-flag says nothing about
+  reversal-type memory or opposite-sign regime effects.
+- (b) Leakage: ar1 H 0.065 / 0.205 at 0.20 / 0.30; mom H 0.470 at 0.80; mom L 0.140 at 0.80; ar1 L <= 0.022.
+- Predictions made before the run: ar1 H both 0.20; ar1 L reversal unreached at 0.30; mom reversal unreached at -1.20 in both
+  regimes; mom L trend 0.80; BTC cancellation not demonstrable: **all met**.
