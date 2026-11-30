@@ -388,3 +388,33 @@ memory).
   L > 0.30 (trend side 0.25), momentum trend side H 0.60 / L 0.80, reversal side > 1.20).
 - **A3.3** Every flag keeps "regime attribution uncertain" (A2.5). The outcome mapping (decision 8) is unchanged.
 - **A3.4 Mechanics.** `read` takes `fx_cancel` from the files list; its report line shows the FAIL rates and this amendment.
+
+## PREM3 read 1 — 2026-11-30
+
+`python tools/prem3.py read C:/Zorro/Data C:/Zorro/History data/crypto/binance_btcusdt_4h analysis/prem3/PREM3_read_files.txt
+analysis/prem3/PREM3_report.md` (user's machine; all 9 inputs sha-checked against the records above). Report
+`analysis/prem3/PREM3_report.md`, sha256 **0ac182c7367e382a21ccb5e0d85a6196f1ec07d3d3eb814e374a6334ab8059ed**.
+
+- (b) **FX:** real M **1.352** vs bar 3.091 (31st percentile of null M): **no flag**, nothing blocked. D_H(q) - 1 negative at
+  every q (-0.0154 / -0.0464 / -0.0872 / -0.1043 / -0.1235 at 2 / 5 / 10 / 20 / 40 days; 21 / 13 / 8 / 12 / 17th pct); D_L near
+  0 (-0.014 .. +0.005). Pairs mixed (EUR/USD H VR 1.037 at 40 days). Stochvol: M 1.676 vs 3.061, no flag.
+- (b) **BTC:** real M **2.919** vs bar 3.245 (95.5th percentile of null M): **no flag**, nothing blocked. **H:** VR 0.848 /
+  0.780 / 0.774 / 0.862 / 0.959 (0.1 / 0.4 / 2.1 / 22 / 49th pct; z -2.51 .. -0.15); **L:** VR 1.201 / 1.349 / 1.425 / 1.479 /
+  1.581 (98.4 / 99.4 / 98.7 / 98.2 / 97.6th pct; z +2.23 .. +2.92). Thirds agree in sign in 29 of 30 cells. Stochvol
+  (information): M 3.849 vs 3.063, **flags L at all 5 q**.
+- (b) Post-read look (information, not in the criteria): in the decisive BTC null, H below and L above the null centre at all 5
+  q occurs in 4.9% of draws (mirror 4.5%).
+- **Outcome (decision 8, Amendment 3): no flag in either family -> S, stop price-timing research on this dev set.** Claims
+  limited per A3.2: no memory concentrated in one regime above the single-regime bounds (FX: AR(1) H 0.12 / L 0.08, momentum
+  trend side 0.40, both signs 0.80; BTC: AR(1) H 0.20, L > 0.30, momentum trend side H 0.60 / L 0.80); uninformative about
+  opposite-sign regime effects on both families.
+- (c) BTC shows the opposite-sign structure PREM3 was built for (reversal in H, trend in L, near-cancelling over the whole
+  history, cf. PREM2), short of the pre-registered bar, with the stochvol row disagreeing with the decisive row. Kept, like
+  PREM2's > 3 sd reversal, as an **untested hypothesis valid only on new data**; it triggers no cost gate, build or tuning;
+  confirmation set untouched. PREM2's one-bar reversal may account for part of H at 2 days (12 bars).
+- **Predictions:** U1 met; U2 missed; U3 mostly missed (FX ar1 L 0.08 met; others above range or unreached); U4 missed
+  (EUR/USD, EUR/JPY below 45%); U5 met; **U6 met**; U7 not applicable (no flag; BTC H leans reversal); U8 met (FX 5 / 5);
+  U9 FX met, BTC missed; U10 missed.
+- **Counts:** 2 families x 10 z-scores; 1 regime definition; 1 cancellation run (FX); positive control 8,000 + 1,600 (FX), 8,000
+  + 5,600 (BTC) planted draws; 1 post-read look (sign pattern, information). No strategy, slot or C1 variant. Project-wide
+  full-strategy variants: 2 (unchanged). Confirmation set untouched.
