@@ -376,6 +376,11 @@ def cancel_kappa(rates):
     return max(b)
 
 
+def cancel_pass(both, whole_history):
+    """Decision 6 pass rule: PREM3 flags both regimes in >= 90% and the whole-history test in <= 20%."""
+    return both >= 0.90 and whole_history <= 0.20
+
+
 def whole_history_flagged(fam, x, prem12):
     """Any flag, any q, any sign, by PREM1 (FX: x = list of 3 series) / PREM2 (BTC) statistic and rule, unchanged."""
     if fam == "fx":
@@ -530,9 +535,13 @@ def read(zdata, history, zip_dir, files_txt, out):
             o += ["**Cancellation check:** not demonstrable at this family's power (A2.4); a no-flag here is uninformative "
                   "about opposite-sign regime effects.", ""]
         else:
-            o += [f"**Cancellation check (kappa {crow[0]['kappa']}):** PREM3 both regimes "
-                  f"{np.mean([int(r['prem3_both']) for r in crow]):.3f} (pass >= 0.90); whole-history test "
-                  f"{np.mean([int(r['whole_history_flagged']) for r in crow]):.3f} (pass <= 0.20).", ""]
+            both = float(np.mean([int(r['prem3_both']) for r in crow]))
+            wh = float(np.mean([int(r['whole_history_flagged']) for r in crow]))
+            ok = cancel_pass(both, wh)
+            o += [f"**Cancellation check (kappa {crow[0]['kappa']}): {'PASS' if ok else 'FAIL'}.** PREM3 both regimes "
+                  f"{both:.3f} (pass >= 0.90); whole-history test {wh:.3f} (pass <= 0.20)."
+                  + ("" if ok else " Read under Amendment 3: a no-flag here is uninformative about opposite-sign regime "
+                     "effects."), ""]
     o += ["Limitations (c): one history per market; the random-sign null assumes sign symmetry; memory below the bounds is "
           "invisible; regimes are one definition (R-a).", ""]
     with open(out, "x", encoding="utf-8", newline="\n") as f:

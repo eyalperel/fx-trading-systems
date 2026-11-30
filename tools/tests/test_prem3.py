@@ -252,6 +252,12 @@ class Guards(unittest.TestCase):
         rates2 = {("mom", "H", .4): .95, ("mom", "L", -1.0): .95, ("mom", "L", -.4): .5}
         self.assertIsNone(P.cancel_kappa(rates2))
 
+    def test_cancel_pass_rule(self):
+        self.assertTrue(P.cancel_pass(0.90, 0.20))
+        self.assertFalse(P.cancel_pass(0.895, 0.10))
+        self.assertFalse(P.cancel_pass(0.95, 0.205))
+        self.assertFalse(P.cancel_pass(0.005, 1.0))                       # the FX record (Amendment 3)
+
     def test_whole_history_huge_bar_not_flagged(self):
         xs = [clustered(600, s) for s in (20, 21, 22)]
         pre = (np.zeros(6), np.ones(6), None, 1e9)

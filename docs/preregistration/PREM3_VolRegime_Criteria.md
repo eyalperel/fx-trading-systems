@@ -357,3 +357,34 @@ that extension cannot sensibly reach.
 - (b) Leakage: ar1 H 0.065 / 0.205 at 0.20 / 0.30; mom H 0.470 at 0.80; mom L 0.140 at 0.80; ar1 L <= 0.022.
 - Predictions made before the run: ar1 H both 0.20; ar1 L reversal unreached at 0.30; mom reversal unreached at -1.20 in both
   regimes; mom L trend 0.80; BTC cancellation not demonstrable: **all met**.
+
+## Record: FX cancellation check (decision 6, A1.6, A2.4) — 2026-11-30, before any real labelled VR
+
+- `PREM3_fx_cancel.csv`, 200 draws, kappa 0.80 (+0.80 in H, -0.80 in L), seed 20261215, sha256
+  **5efb2d570f6dd36fd83ff40b4ae4480b034ea05d56f77326868bc73cbe675e19**; inputs sha-checked (PREM3 FX null, pc, pc_ext;
+  PREM1 null 45a88f76).
+- (b) PREM3 flagged H with + in 1.000, L with - in **0.005**, both in **0.005** (pass >= 0.90); PREM1 whole-history test
+  flagged **1.000** (pass <= 0.20). **FAIL on both arms.** Per decision 6: no read without a dated amendment.
+- (b) Why: (1) the plant does not cancel: the whole-history test flags every draw (+0.80 is twice the trend-side bound 0.40;
+  -0.80 is at the reversal-side bound 0.80: positive momentum moves VR much more than negative momentum); (2) the H plant leaks
+  into L-labelled windows (0.932 alone at 0.80) and swamps the L reversal.
+- (c) The structure PREM3 was built to find (opposite-sign regime effects cancelling in a whole-history test) does not cancel
+  at strengths these tests detect; PREM1's whole-history no-flag already argues against it on FX at these strengths. PREM3's
+  added power for opposite-sign regime effects is **not demonstrated** on either family (BTC: not demonstrable, A2.4).
+- Predictions: U2 (passes) **missed**. Updated before the run (planning chat): PREM3 arm >= 90% 50% call, **missed**;
+  whole-history <= 20% 80% call, **missed** (the size asymmetry was not anticipated).
+- Count: 1 cancellation run; no redesign has been run.
+
+### Amendment 3 — read after the failed cancellation check, 2026-11-30, before any real labelled VR
+
+Decided in the planning chat (option C-b; user: as recommended). Rejected: C-a redesign and rerun the check (adjusting the
+instrument after a failure; leakage remains), C-c abandon PREM3 (skips a built read that can still detect single-regime
+memory).
+
+- **A3.1** The FX cancellation FAIL is recorded as is (record above). The read runs for both families.
+- **A3.2 Claims.** For **both** families, a no-flag is recorded as **uninformative about opposite-sign regime effects**
+  (FX: check failed; BTC: not demonstrable, A2.4). A no-flag supports only "no memory concentrated in one regime above the
+  measured single-regime bounds" (FX: AR(1) H 0.12 / L 0.08, momentum trend side 0.40, both signs 0.80; BTC: AR(1) H 0.20,
+  L > 0.30 (trend side 0.25), momentum trend side H 0.60 / L 0.80, reversal side > 1.20).
+- **A3.3** Every flag keeps "regime attribution uncertain" (A2.5). The outcome mapping (decision 8) is unchanged.
+- **A3.4 Mechanics.** `read` takes `fx_cancel` from the files list; its report line shows the FAIL rates and this amendment.
