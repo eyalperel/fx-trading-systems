@@ -1,6 +1,10 @@
 # Project State — fx-trading-systems
 
-**As of:** 2026-11-30 (**PREM3 read 1: no flag** (FX M 1.35 vs bar 3.09; BTC M 2.92 vs 3.25, H reversal / L trend pattern
+**As of:** 2026-11-30 (**Decision N8: V, volatility forecasting component; VOL1 pre-registered** (`dc6daf1`, branch
+`vol1-rv-forecast`): does HAR-RV beat simple benchmarks at forecasting next-day 5-minute realized variance on the 4 dev
+markets (G1), and do boosted trees on HAR's inputs beat HAR (G2)? Winner frozen, confirmed on 5 held-out USD majors (first
+planned use of the confirmation set; data downloaded only after the freeze, D-a); BTC 5m data recorded (`30ba95b`); next:
+build `tools/vol1.py`, data layer first (fresh session, `HANDOFF_VOL1.md`); before that: **PREM3 read 1: no flag** (FX M 1.35 vs bar 3.09; BTC M 2.92 vs 3.25, H reversal / L trend pattern
 short of the bar, kept as an untested hypothesis for new data); **S: price-timing research stops on this dev set**
 (`docs/research/FINDINGS4_PREM3_VolRegime.md`); next: Decision N8 (direction outside price-timing); before that: 2026-11-28
 **Decision N7: V1, PREM3** = PREM1/PREM2's variance-ratio test conditioned on volatility regime, 4 dev
@@ -78,6 +82,8 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
 - Data: EUR/USD, AUD/USD, EUR/JPY M1 (Zorro free packages, `C:/Zorro/History`); **BTC/USD H4 = Binance spot BTCUSDT 4h**
   2017-08 .. 2026-10 (`data/crypto/binance_btcusdt_4h/`, git-ignored; manifest + checks `docs/research/Data_BTCUSDT_H4_Binance.md`,
   2026-11-27). The August Kaggle BTC file and the Darwinex D1 files are superseded
+  **BTCUSDT 5m** 2017-08 .. 2026-10 for VOL1 (`data/crypto/binance_btcusdt_5m/`, 966,793 bars, 33 gaps, 241 off-grid bars
+  2018-02-09/10; `docs/research/Data_BTCUSDT_5m_Binance.md`, 2026-11-30)
 - `docs/ZORRO_LIGHTC_GOTCHAS.md` — platform reference, keep
 - `analysis/null_tests/` — seeded surrogate harness (bootstrap, fGn, IAAFT, stoch-vol)
 - Sources: 102 Ehlers TASC articles; *Cybernetic Analysis* (2004); 24 PDFs in project
@@ -162,6 +168,12 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   reversal side > 1.20 (blind). Cancellation check FAIL (FX; BTC not demonstrable): uninformative about opposite-sign regime
   effects (Amendment 3). (c) BTC H reversal / L trend at the 95.5th pct, stochvol row flags L: untested hypothesis, new data
   only. Summary: `docs/research/FINDINGS4_PREM3_VolRegime.md`.
+- **VOL1 (pre-registered 2026-11-30, `dc6daf1`; no result yet): next-day realized variance forecasting, 4 dev markets.** Target
+  5-minute RV (FX 17:00 New York days, BTC UTC days); models B1 trailing-22 mean, B2 EWMA 0.94, H log-HAR, T boosted trees on
+  HAR's inputs (pooled, per-market level; expanding window, 1,000 training days, yearly refit; inner 20% split, 6 settings);
+  QLIKE; G1 (H vs better benchmark) then G2 (T vs H), one-sided 5%, circular block bootstrap (Politis-White, floor 22), >= 3 of
+  4 markets; controls first (null / power / ladder Delta 0.10-0.40). Confirmation: GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD
+  with each year's dev-only fit (F-b), >= 4 of 5, one run. Predictions V1-V12 (G1 pass 85%, G2 pass 15%).
 - **Ehlers' 2015 "pink noise"** measurement is brown noise (f⁻²).
 
 ---
@@ -495,6 +507,14 @@ file's first rows exactly.
    (read with limited claims); **read 1 `cb4dd0a`: no flag -> S**; FINDINGS4. **Next: Decision N8** (planning chat, one
    decision at a time): a direction outside price-timing on this dev set. Kept untested, new data only: BTC H reversal /
    L trend (PREM3); BTC reversal after > 3 sd 4h moves (PREM2). Confirmation set untouched; full-strategy variants 2.
+   **Decision N8 (2026-11-30, user: as recommended): V**, a volatility forecasting component (not price-timing): options V
+   (chosen), N (new dev markets for price-timing), F (forward data for the 2 kept BTC hypotheses), X (carry / cross-sectional,
+   clashes with the split), P (portfolio consolidation). Reason (c): volatility is the one property that persists on all 4 dev
+   markets; first study designed to reach the confirmation set; a component, not a P&L system. **VOL1 pre-registered**
+   (`docs/preregistration/VOL1_RVForecast_Criteria.md`, `dc6daf1`; points 1-12 + D-a, each as recommended; citations sourced,
+   2 kept 'secondary'). Availability: xgboost 3.1.3, arch 8.0.0 (Politis-White) present; confirmation majors not on disk, by
+   design downloaded only after the freeze (D-a). BTC 5m downloaded and checked (`30ba95b`). **Next: build `tools/vol1.py` +
+   tests, data layer first** (9.1-9.8 guards), then models, bootstrap, controls; reviewed before any run.
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template
