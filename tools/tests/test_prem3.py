@@ -229,15 +229,28 @@ class Flags(unittest.TestCase):
 
 # ---- bounds, cancellation, guards --------------------------------------------------------------------------------------
 class Guards(unittest.TestCase):
-    def test_bound_and_cancel_kappa(self):
+    def test_bound_and_cancel_kappa(self):                  # A2.4: max(H trend-side, L reversal-side)
         rates = {("mom", "H", .2): .95, ("mom", "H", -.2): .85, ("mom", "H", .3): .99, ("mom", "H", -.3): .93,
-                 ("mom", "L", .2): .92, ("mom", "L", -.2): .91}
+                 ("mom", "L", .2): .92, ("mom", "L", -.2): .80, ("mom", "L", .3): .99, ("mom", "L", -.3): .91}
         self.assertEqual(P.bound(rates, "mom", "H"), .3)
-        self.assertEqual(P.bound(rates, "mom", "L"), .2)
+        self.assertEqual(P.bound(rates, "mom", "L"), .3)
         self.assertEqual(P.bound(rates, "mom", "H", signs=(1,)), .2)
+        self.assertEqual(P.bound(rates, "mom", "L", signs=(-1,)), .3)
         self.assertEqual(P.cancel_kappa(rates), .3)
-        del rates[("mom", "L", -.2)]
+        rates[("mom", "L", -.3)] = .89                     # L reversal side unreached -> not demonstrable
         self.assertIsNone(P.cancel_kappa(rates))
+
+    def test_explosive_rows_never_count(self):             # A2.2
+        rates = {("mom", "H", .6): .5, ("mom", "H", -.6): .95, ("mom", "H", 1.0): 1.0, ("mom", "H", -1.0): 1.0,
+                 ("mom", "L", 1.2): 1.0, ("mom", "L", -1.2): .95, ("ar1", "H", 1.0): .95, ("ar1", "H", -1.0): .95}
+        self.assertIsNone(P.bound(rates, "mom", "H"))                     # both-sign only via +1.0: refused
+        self.assertIsNone(P.bound(rates, "mom", "H", signs=(1,)))         # trend side: +1.0 does not count
+        self.assertEqual(P.bound(rates, "mom", "H", signs=(-1,)), .6)     # reversal side: stable rows count
+        self.assertEqual(P.bound(rates, "mom", "L", signs=(-1,)), 1.2)
+        self.assertEqual(P.bound(rates, "ar1", "H"), 1.0)                 # rule is momentum-only
+        # cancellation kappa >= 1.0 -> not demonstrable
+        rates2 = {("mom", "H", .4): .95, ("mom", "L", -1.0): .95, ("mom", "L", -.4): .5}
+        self.assertIsNone(P.cancel_kappa(rates2))
 
     def test_whole_history_huge_bar_not_flagged(self):
         xs = [clustered(600, s) for s in (20, 21, 22)]
@@ -267,11 +280,21 @@ class Guards(unittest.TestCase):
             open(fl, "w").write("".join(f"{r} {p} {h}\n" for r in ("fx_null", "fx_sv", "fx_pc", "btc_null")))
             with self.assertRaises(SystemExit):
                 P.read_files_list(fl)
+            # the six non-cancel roles suffice (cancel files only when demonstrable, A2.4)
+            open(fl, "w").write("".join(f"{r} {p} {h}\n" for r in ("fx_null", "fx_sv", "fx_pc", "btc_null", "btc_sv",
+                                                                      "btc_pc")))
+            self.assertEqual(set(P.read_files_list(fl)), {"fx_null", "fx_sv", "fx_pc", "btc_null", "btc_sv", "btc_pc"})
 
     def test_bad_family_and_ext_refused(self):
         self.assertEqual(P.main(["null", "eth", "a", "b", "c", "d"]), 2)
-        with self.assertRaises(SystemExit):
-            P.main(["pc-ext", "fx", "a", "b", "c", "d", "e"])
+        self.assertEqual(P.main(["pc-ext", "eth", "a", "b", "c", "d", "e"]), 2)
+        saved = P.LADDER_EXT
+        try:
+            P.LADDER_EXT = {"btc": saved["btc"]}           # a family with no registered extension is refused
+            with self.assertRaises(SystemExit):
+                P.main(["pc-ext", "fx", "a", "b", "c", "d", "e"])
+        finally:
+            P.LADDER_EXT = saved
 
     def test_constants_match_criteria(self):
         self.assertEqual(P.QS["fx"], (2, 5, 10, 20, 40))
@@ -281,6 +304,9 @@ class Guards(unittest.TestCase):
         self.assertEqual((P.SEED_NULL, P.SEED_SV, P.SEED_PC, P.SEED_PC_EXT, P.SEED_CANCEL),
                          (20261211, 20261212, 20261213, 20261214, 20261215))
         self.assertEqual(P.LADDER, {"ar1": (0.02, 0.03, 0.05, 0.08, 0.12), "mom": (0.10, 0.20, 0.30, 0.40, 0.60)})
+        self.assertEqual(P.LADDER_EXT, {"fx": {"mom": (0.80, 1.00)},                           # Amendment 2 A2.1
+                                        "btc": {"ar1": (0.16, 0.20, 0.25, 0.30), "mom": (0.80, 1.00, 1.20)}})
+        self.assertEqual(P.EXPLOSIVE, 1.0)
 
 
 if __name__ == "__main__":

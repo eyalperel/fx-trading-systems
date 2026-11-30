@@ -233,3 +233,99 @@ any real or surrogate data.
 - **Guards seen to fire (rule 4):** four mutants of `prem3.py`, each caught by the tests: M1 window label at t (look-ahead),
   M2 median one step late, M3 FX thirds rule dropped, M4 planting on every bar. File restored and byte-identical.
 - **Tests:** PREM3 33 / 33; all tools tests 258 / 258 OK (VM shell, python 3.10, numpy 2.2.6).
+
+## Record: K4 (run order 3) — 2026-11-29, before any null, stochvol or planted run
+
+`python tools/prem3.py k4 C:/Zorro/Data C:/Zorro/History data/crypto/binance_btcusdt_4h` (user's machine): **K4 PASS**.
+- (b) FX bars equal PREM1's K3 (EUR/USD 5,490, AUD/USD 5,890, EUR/JPY 4,346; first / last dates as PREM1); BTC bars equal
+  PREM2's K3 (20,160 bars, 9 gaps, 17 missing bars, thirds 6,719 / 6,720 / 6,720).
+- (b) First labelled return 270 (FX) / 2,308 (BTC), as A1.3; warm-up 4.9 / 4.6 / 6.2 / 11.5% (EUR/USD, AUD/USD, EUR/JPY,
+  BTC).
+- (b) H share of labelled returns 43.8 / 45.6 / 44.3 / 46.6%. (Information here; U4 is graded at the read: EUR/USD and
+  EUR/JPY are below its 45-55% range.) (c) Spiky, slowly decaying volatility keeps sigma above its trailing median less than
+  half the time; no effect on validity (each regime is standardised by a null with the same labels), slightly less H data.
+- (b) U1 on the real series: max relative difference 2.22e-15 over PREM1's and PREM2's horizons (pass at 1e-10).
+
+## Record: random-sign null runs (run order 3) — 2026-11-29, before any real labelled VR
+
+`python tools/prem3.py null fx|btc C:/Zorro/Data C:/Zorro/History data/crypto/binance_btcusdt_4h <out>` (user's machine).
+- `analysis/prem3/results/PREM3_fx_null.csv`, 2,000 draws x 3 pairs, sha256
+  **7e03698f575a3914b9b9393adc64f86c84c715c8a644c4cd4dfc78d4bcdbf59c**.
+- `analysis/prem3/results/PREM3_btc_null.csv`, 2,000 draws, sha256
+  **ea21453d41be81650036df6cf8fe069424af1283f14fa879fb240a9e2fea0fa5**.
+- (b) Bars (97.5th percentile of max |z| over 10): **FX 3.091**, **BTC 3.245** (95th: 2.770 / 2.823). Prediction made in the
+  planning chat before the run: 2.75-3.05 for both: **missed** (both above). (c) The null VR distribution is skewed with fat
+  tails at long q (few independent windows per regime), so the max over 10 reaches further than a normal estimate.
+- (b) Null median D, q = 2 / 5 / 10 / 20 / 40 days: FX H -0.0002 / -0.0025 / -0.0051 / -0.0123 / -0.0222, L +0.0001 /
+  -0.0010 / -0.0026 / -0.0050 / -0.0079; BTC H -0.0037 .. -0.0354, L -0.0033 .. -0.0310. Null sd FX H 0.019 .. 0.123,
+  L 0.013 .. 0.079; BTC H 0.060 .. 0.228, L 0.088 .. 0.238.
+- **Correction (decision 2 note, not edited in place):** de-meaning moves the null centre by **O(q/n)**, not O(1/n): about
+  -2q/n from the cross term, less the q^2 mean^2 term, which is smaller in H windows (larger sum r^2), so H is pulled further
+  down than L (as measured). No effect on the test: z is centred on the null's own mean per (R, q).
+
+## Record: stochvol runs (run order 3, information) — 2026-11-29, before any real labelled VR
+
+- `analysis/prem3/results/PREM3_fx_stochvol.csv`, sha256 **8683800e29bc19f81bd61048edcc98218502a927900b853bc819489d4469b886**;
+  `PREM3_btc_stochvol.csv`, sha256 **4cfdc11aa85fb5fa3e68646a322c685d5a2fa8b4442e2404ad8b0c759ac65403**. 2,000 draws each,
+  labels recomputed on each surrogate; no empty (regime, third, q) cell.
+- (b) H_vol 0.8212 / 0.8507 / 0.7297 / 0.8449 (EUR/USD, AUD/USD, EUR/JPY, BTC): identical to PREM1 / PREM2 (prediction met).
+  s 1.3 / 1.6 / 1.5 / 1.6 (PREM1 / PREM2: 1.6 / 1.4 / 1.4 / 1.6; own random calibration stream; 1.6 = the module's grid
+  edge, clustering possibly under-matched there).
+- (b) Stochvol bars (97.5th percentile of max |z|): FX **3.061**, BTC **3.063** (predicted 2.8-3.4 / 2.9-3.6: met).
+
+## Record: positive-control runs (run order 3) — 2026-11-29, before any real labelled VR
+
+- `PREM3_fx_pc.csv`, 8,000 rows, sha256 **c5385664b04bea683c131fffcafdbd79dc3656b5f963f5726e947f00eb2a555e** (complete; the
+  run's own print was lost to the interruption below).
+- **Interruption:** the user's laptop restarted during the BTC run. The partial file (4,962 of 8,000 rows: all AR(1),
+  momentum H +-0.10 / +-0.20, 162 draws of H +0.30; ended on a line boundary) was renamed, not deleted:
+  `PREM3_btc_pc_interrupted.csv`, sha256 **4377daf5f6a229008a5427ba2269e8a7a6cec74abc9b13565eab864fb170fd8c**. BTC rerun from
+  scratch, same seed: `PREM3_btc_pc.csv`, 8,000 rows, sha256
+  **abad160f8f40a12ececa8c8b1259cb459c490a61f64a026395dee30a35597f68**. (b) Its first 4,962 rows are byte-identical to the
+  interrupted file (seeded run reproduces; predicted, met).
+- (b) Detection rates (+ / -), top level of each ladder: FX ar1 0.12 H 1.000 / 1.000, L 1.000 / 1.000; FX mom 0.60 H 1.000 /
+  0.865, L 1.000 / 0.895; BTC ar1 0.12 H 0.740 / 0.465, L 0.190 / 0.040; BTC mom 0.60 H 0.965 / 0.005, L 0.565 / 0.000.
+- (b) Bounds (>= 90%, both signs): FX ar1 H **0.12**, L **0.08**; FX mom H, L **not reached** (trend side 0.40 both); BTC ar1
+  H, L **not reached**; BTC mom H, L **not reached** (trend side H 0.60, L not reached; reversal side 0.000-0.005 at every
+  level). Per the criteria, missed ladders are extended by a dated amendment before the read.
+- (b) Leakage (planted in R, flagged in the other regime, any sign): FX mom H 0.128 / 0.315 / 0.530 / 0.802 at 0.20 / 0.30 /
+  0.40 / 0.60; all other cells <= 0.22 (FX ar1 H 0.12), most <= 0.06. (c) Momentum over the previous 20 days carries H-regime
+  memory into windows that start in L: a momentum-type flag cannot be attributed to one regime with confidence.
+- **Cancellation check:** cannot run as registered (no both-sign momentum bound in H and L on either family).
+- Predictions made before the run (planning chat): FX ladders sufficient for both kinds: **missed** (momentum); BTC AR(1)
+  reaches 90%: **missed**; BTC momentum misses 90% in >= 1 regime: **met**. U3 / U10 are graded at the read.
+
+### Amendment 2 — ladder extension and underpowered cells, 2026-11-29, after the positive control, before any real labelled VR
+
+Decided in the planning chat (option E-a; user: as recommended). Reason: the positive control missed 90% on both signs for FX
+momentum, BTC AR(1) and BTC momentum (record above); the criteria require extension before the read but say nothing for cells
+that extension cannot sensibly reach.
+
+- **A2.1 Extension ladders** (seed 20261214, as decision 6; `python tools/prem3.py pc-ext <fam> ...`):
+  FX mom +-0.80, +-1.00; BTC ar1 +-0.16, +-0.20, +-0.25, +-0.30; BTC mom +-0.80, +-1.00, +-1.20. Both regimes for each.
+- **A2.2 Explosive rows.** (b) Checked before this amendment on synthetic N(0, 1) noise, 20,000 returns, momentum on every bar:
+  sd of the last 2,000 values at L = 20 / 120: kappa -0.6 .. -1.2 all 0.99-1.01 (stable); +0.8 1.05 / 1.00; +1.0 2.23 / 1.04
+  (unit root, PREM2's correction); +1.2 inf / 7e25 (explosive). Momentum rows with **+kappa >= 1.0 are recorded "not
+  meaningful (explosive)"** and never count toward a bound. Where a both-sign bound could only be reached through such a row,
+  the trend side and the reversal side are reported separately (no both-sign number).
+- **A2.3 Unreached bounds** are recorded as "> top level"; the no-flag statement for that (family, regime, kind) then claims
+  no bound for it.
+- **A2.4 Cancellation kappa** = the larger of the family's H trend-side (+) momentum bound and its L reversal-side (-)
+  momentum bound (the levels at which each half is detectable alone). Pass rule unchanged (decision 6 / A1.6). If either is
+  unreached, or kappa_c >= 1.0, the check is recorded **"not demonstrable at this family's power"**; that family's read still
+  runs, and a no-flag there is recorded as **uninformative about opposite-sign regime effects**.
+- **A2.5 Regime attribution.** (b) Leakage of momentum planted in FX H reached 0.53 / 0.80 at 0.40 / 0.60. Every flag is
+  reported with its regime **and** "regime attribution uncertain (leakage)"; the outcome mapping (decision 8) is unchanged.
+- (c) Expected consequence, recorded before the read: a no-flag result supports S firmly for FX trend-type memory above the
+  measured trend-side bounds, weakly for BTC and for reversal-type memory.
+
+## Record: Amendment 2 build — 2026-11-29, before the extension runs and before any real labelled VR
+
+- `tools/prem3.py`: `LADDER_EXT` per family (A2.1), `EXPLOSIVE = 1.0` and `meaningful()` in `bound()` (A2.2), unreached
+  bounds printed "> top level" (A2.3), `cancel_kappa()` = max(H trend-side, L reversal-side), None if unreached or >= 1.0;
+  `read` needs a `*_cancel` file only when the check is demonstrable and refuses a missing one when it is (A2.4); flags
+  printed with "regime attribution uncertain" (A2.5).
+- Tests: the two tests that encoded the pre-amendment rules updated (cancellation kappa rule; `pc-ext` refusal now per
+  family); new `test_explosive_rows_never_count`; constants test covers `LADDER_EXT` / `EXPLOSIVE`; files list accepts the six
+  non-cancel roles. Mutants M5 (explosive rows counted) and M6 (cancellation kappa >= 1.0 allowed) both caught; file restored.
+  PREM3 34 / 34, all tools tests 259 / 259 OK.

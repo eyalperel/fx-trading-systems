@@ -5,7 +5,7 @@ Usage (repo root):
   python tools/prem3.py null     <fx|btc> <zorro_data_dir> <history_dir> <btc_zip_dir> <out.csv>     random-sign, 2,000 draws
   python tools/prem3.py stochvol <fx|btc> <zorro_data_dir> <history_dir> <btc_zip_dir> <out.csv>     information row
   python tools/prem3.py pc       <fx|btc> <zorro_data_dir> <history_dir> <btc_zip_dir> <null.csv> <out.csv>
-  python tools/prem3.py pc-ext   <fx|btc> ... (only after an amendment registers LADDER_EXT)
+  python tools/prem3.py pc-ext   <fx|btc> ... same arguments as pc (Amendment 2 ladders; seed 20261214)
   python tools/prem3.py cancel   <fx|btc> <zorro_data_dir> <history_dir> <btc_zip_dir> <null.csv> <pc.csv[+ext]>
                                  <prem12_null.csv> <sha_prefixes: prem3 null, pc file(s), prem12 null> <out.csv>
   python tools/prem3.py read     <zorro_data_dir> <history_dir> <btc_zip_dir> <files.txt> <out.md>
@@ -46,7 +46,9 @@ SEED_PC = 20261213
 SEED_PC_EXT = 20261214
 SEED_CANCEL = 20261215                                       # Amendment 1 A1.5
 LADDER = {"ar1": (0.02, 0.03, 0.05, 0.08, 0.12), "mom": (0.10, 0.20, 0.30, 0.40, 0.60)}
-LADDER_EXT = {}                                              # only by a dated amendment, before the read
+LADDER_EXT = {"fx": {"mom": (0.80, 1.00)},                  # Amendment 2 A2.1 (2026-11-29), before the read
+              "btc": {"ar1": (0.16, 0.20, 0.25, 0.30), "mom": (0.80, 1.00, 1.20)}}
+EXPLOSIVE = 1.0                                              # A2.2: +kappa >= 1.0 momentum rows never count
 
 
 # ---- data (carried from PREM1 / PREM2) -------------------------------------------------------------------------------
@@ -346,10 +348,16 @@ def detection_table(pc_rows):
     return {k: float(np.mean(v)) for k, v in acc.items()}
 
 
+def meaningful(kind, level):
+    """A2.2: momentum rows with +kappa >= EXPLOSIVE are not meaningful (unit root / explosive)."""
+    return not (kind == "mom" and level >= EXPLOSIVE)
+
+
 def bound(rates, kind, regime, thr=0.9, signs=(1, -1)):
+    """Smallest |level| detected >= thr for every sign in `signs`, using meaningful rows only (A2.2); None = unreached."""
     lvls = sorted({abs(k[2]) for k in rates if k[0] == kind and k[1] == regime})
     for lv in lvls:
-        if all(rates.get((kind, regime, sg * lv), 0) >= thr for sg in signs):
+        if all(meaningful(kind, sg * lv) and rates.get((kind, regime, sg * lv), 0) >= thr for sg in signs):
             return lv
     return None
 
@@ -361,9 +369,11 @@ def leakage(pc_rows, kind, regime, level):
 
 
 def cancel_kappa(rates):
-    """The family's momentum bound: the larger of the H and L bounds (both signs); None if either is missing."""
-    b = [bound(rates, "mom", R) for R in REG]
-    return None if None in b else max(b)
+    """A2.4: max(H trend-side bound, L reversal-side bound); None = not demonstrable (either unreached, or >= 1.0)."""
+    b = [bound(rates, "mom", "H", signs=(1,)), bound(rates, "mom", "L", signs=(-1,))]
+    if None in b or max(b) >= EXPLOSIVE:
+        return None
+    return max(b)
 
 
 def whole_history_flagged(fam, x, prem12):
@@ -392,7 +402,7 @@ def run_cancel(fam, zdata, history, zip_dir, null_path, pc_path, prem12_null, sh
     rows = [r for p in pcs for r in csv.DictReader(open(p, encoding="utf-8"))]
     k = cancel_kappa(detection_table(rows))
     if k is None:
-        raise SystemExit("no momentum bound in both regimes: ladder extension (amendment) first")
+        raise SystemExit("cancellation not demonstrable at this family's power (A2.4): record it; nothing to run")
     data = load_family(fam, zdata, history, zip_dir)
     labs = real_labels(data, fam)
     m, s, _, bar = null_stats(family_D_draws(read_v(null_path, fam)))
@@ -446,7 +456,7 @@ def read_files_list(path):
         p = line.split()
         if p:
             roles.setdefault(p[0], []).append((p[1], p[2]))
-    need = ("fx_null", "fx_sv", "fx_pc", "btc_null", "btc_sv", "btc_pc", "fx_cancel", "btc_cancel")
+    need = ("fx_null", "fx_sv", "fx_pc", "btc_null", "btc_sv", "btc_pc")       # *_cancel only when demonstrable (A2.4)
     miss = [r for r in need if r not in roles]
     if miss:
         raise SystemExit("files list misses " + ", ".join(miss))
@@ -470,7 +480,10 @@ def read(zdata, history, zip_dir, files_txt, out):
         ms, ss, _, bar_sv = null_stats(Ds)
         rows = [r for p in F[f"{fam}_pc"] for r in csv.DictReader(open(p, encoding="utf-8"))]
         rates = detection_table(rows)
-        crow = list(csv.DictReader(open(F[f"{fam}_cancel"][0], encoding="utf-8")))
+        kc = cancel_kappa(rates)
+        if kc is not None and f"{fam}_cancel" not in F:
+            raise SystemExit(f"{fam}: cancellation is demonstrable (kappa {kc}) but no {fam}_cancel file was given")
+        crow = list(csv.DictReader(open(F[f"{fam}_cancel"][0], encoding="utf-8"))) if kc is not None else None
         data = load_family(fam, zdata, history, zip_dir)
         labs = real_labels(data, fam)
         real = np.array([vr_regime_parts(data[k], labs[k], qs) for k in data])   # real labelled VRs: here only (K5)
@@ -480,7 +493,8 @@ def read(zdata, history, zip_dir, files_txt, out):
         names = lambda lst: ", ".join(f"{REG[R]} q={qs[j]}" for R, j, *_ in lst) or "none"   # noqa: E731
         o += [f"## {fam.upper()} family ({', '.join(data)})", "",
               f"**Random-sign null (decisive):** bar (97.5th pct of max|z| over 10) **{bar:.3f}**. Real M = "
-              f"**{np.abs(z).max():.3f}**. Flagged: **{names(fl)}**. Blocked (|z| > bar, a sign rule fails): "
+              f"**{np.abs(z).max():.3f}**. Flagged: **{names(fl)}**"
+              + (" (regime attribution uncertain: leakage, A2.5)" if fl else "") + ". Blocked (|z| > bar, a sign rule fails): "
               f"**{', '.join(f'{REG[R]} q={qs[j]} ({c})' for R, j, c in blk) or 'none'}**.", "",
               "| regime | q (bars) | days | D (VR - 1) | null 2.5 / 50 / 97.5 | pct | z | third 1 / 2 / 3 | per series VR |",
               "|---|---|---|---|---|---|---|---|---|"]
@@ -503,14 +517,22 @@ def read(zdata, history, zip_dir, files_txt, out):
         for kind in LADDER:
             for R in REG:
                 for lv in sorted({abs(k[2]) for k in rates if k[0] == kind and k[1] == R}):
-                    o.append(f"| {kind} | {R} | {lv:.2f} | {rates.get((kind, R, lv), float('nan')):.3f} | "
+                    plus = f"{rates.get((kind, R, lv), float('nan')):.3f}" + ("" if meaningful(kind, lv) else " (explosive, A2.2)")
+                    o.append(f"| {kind} | {R} | {lv:.2f} | {plus} | "
                              f"{rates.get((kind, R, -lv), float('nan')):.3f} | {leakage(rows, kind, R, lv):.3f} |")
-        o += ["", "**Detection bounds (>= 90%, both signs):** "
-              + "; ".join(f"{k} {R} {bound(rates, k, R)}" for k in LADDER for R in REG)
-              + ". Trend side (+): " + "; ".join(f"{k} {R} {bound(rates, k, R, signs=(1,))}" for k in LADDER for R in REG) + ".",
-              "", f"**Cancellation check (kappa {crow[0]['kappa']}):** PREM3 both regimes "
-              f"{np.mean([int(r['prem3_both']) for r in crow]):.3f} (pass >= 0.90); whole-history test "
-              f"{np.mean([int(r['whole_history_flagged']) for r in crow]):.3f} (pass <= 0.20).", ""]
+        top = lambda k, R: max(abs(x[2]) for x in rates if x[0] == k and x[1] == R)       # noqa: E731
+        fmt = lambda b, k, R: f"{b}" if b is not None else f"> {top(k, R):.2f}"           # noqa: E731
+        o += ["", "**Detection bounds (>= 90%; A2.2 / A2.3):** "
+              + "; ".join(f"{k} {R}: both {fmt(bound(rates, k, R), k, R)}, trend (+) "
+                          f"{fmt(bound(rates, k, R, signs=(1,)), k, R)}, reversal (-) "
+                          f"{fmt(bound(rates, k, R, signs=(-1,)), k, R)}" for k in LADDER for R in REG) + ".", ""]
+        if crow is None:
+            o += ["**Cancellation check:** not demonstrable at this family's power (A2.4); a no-flag here is uninformative "
+                  "about opposite-sign regime effects.", ""]
+        else:
+            o += [f"**Cancellation check (kappa {crow[0]['kappa']}):** PREM3 both regimes "
+                  f"{np.mean([int(r['prem3_both']) for r in crow]):.3f} (pass >= 0.90); whole-history test "
+                  f"{np.mean([int(r['whole_history_flagged']) for r in crow]):.3f} (pass <= 0.20).", ""]
     o += ["Limitations (c): one history per market; the random-sign null assumes sign symmetry; memory below the bounds is "
           "invisible; regimes are one definition (R-a).", ""]
     with open(out, "x", encoding="utf-8", newline="\n") as f:
@@ -531,9 +553,9 @@ def main(argv):
     if cmd == ["pc"] and len(a) == 6:
         run_pc(*a); return 0
     if cmd == ["pc-ext"] and len(a) == 6:
-        if not LADDER_EXT:
+        if not LADDER_EXT.get(a[0]):
             raise SystemExit("no ladder extension registered (amendment first)")
-        run_pc(*a, ladder=LADDER_EXT, seed=SEED_PC_EXT); return 0
+        run_pc(*a, ladder=LADDER_EXT[a[0]], seed=SEED_PC_EXT); return 0
     if cmd == ["cancel"] and len(a) == 9:
         run_cancel(*a); return 0
     if cmd == ["read"] and len(a) == 5:
