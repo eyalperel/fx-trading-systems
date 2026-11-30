@@ -1,6 +1,12 @@
 # Project State — fx-trading-systems
 
-**As of:** 2026-11-28 (**PREM2 read 1: BTC H4 has no trend memory at 2-360 bars** (8 h .. 60 days; bounds kappa trend side 0.20 L20 / 0.40 L120); only flag a one-bar reversal (VR(2) 0.956, z -3.23, fading by third) that fails a cost gate (+0.02% gross vs 0.15-0.20% fees); **trend-timing closed on the dev set** (`docs/research/FINDINGS3_PREM2_BTCH4.md`); next: Decision N7 (next research question); before that: 2026-11-27 **Decision N5: PREM2, a PREM1-style premise test on BTC H4, first.** Data ready: Binance BTCUSDT 4h,
+**As of:** 2026-11-30 (**PREM3 read 1: no flag** (FX M 1.35 vs bar 3.09; BTC M 2.92 vs 3.25, H reversal / L trend pattern
+short of the bar, kept as an untested hypothesis for new data); **S: price-timing research stops on this dev set**
+(`docs/research/FINDINGS4_PREM3_VolRegime.md`); next: Decision N8 (direction outside price-timing); before that: 2026-11-28
+**Decision N7: V1, PREM3** = PREM1/PREM2's variance-ratio test conditioned on volatility regime, 4 dev
+markets; pre-committed: no flag = stop price-timing research on this dev set (S); branch `prem3-vol-regime`; **PREM3
+pre-registered 2026-11-29** (`docs/preregistration/PREM3_VolRegime_Criteria.md`: R-a, A-1, H-b, P-b, F-b, PC-a, U1-U10, M-a);
+next: build `tools/prem3.py` + tests (run order 2); before that: **PREM2 read 1: BTC H4 has no trend memory at 2-360 bars** (8 h .. 60 days; bounds kappa trend side 0.20 L20 / 0.40 L120); only flag a one-bar reversal (VR(2) 0.956, z -3.23, fading by third) that fails a cost gate (+0.02% gross vs 0.15-0.20% fees); **trend-timing closed on the dev set** (`docs/research/FINDINGS3_PREM2_BTCH4.md`); next: Decision N7 (next research question); before that: 2026-11-27 **Decision N5: PREM2, a PREM1-style premise test on BTC H4, first.** Data ready: Binance BTCUSDT 4h,
 2017-08-17 .. 2026-10-31, 20,160 bars, checksums verified (`docs/research/Data_BTCUSDT_H4_Binance.md`); branch `prem2-btc-h4`;
 next: PREM2 pre-registration decisions (fresh chat); before that: **PREM1 read 1: no directional predictability at 2-60 days** on the 3 D1 FX dev pairs (variance ratios,
 random-sign null; bounds phi >= 0.05, kappa >= 0.30, trend side 0.20); write-up `docs/research/FINDINGS2_C1S3_DIAG1_PREM1.md`;
@@ -112,6 +118,10 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   Brownian motion alike. A filter's output rhythm belongs to filter × input.
 - **Volatility persists, direction doesn't.** H(returns) ≈ 0.50 on both assets;
   H(|returns|) = 0.658 (EUR/USD D1), 0.766 (BTC/USD H4).
+  **Note 2026-11-28:** the PREM1 / PREM2 stochvol calibrations measured DFA(|r|) again: EUR/USD 0.821, AUD/USD 0.851,
+  EUR/JPY 0.730, BTC H4 0.845 (other data files and DFA runs; PREM1 / PREM2 criteria records). (b) All six > 0.5: volatility
+  persists on all 4 dev markets. (b) The two sets disagree on the same market (EUR/USD 0.658 vs 0.821): not one measurement;
+  FINDINGS3's "0.66-0.85" spans both.
 - **Strategy 1 v0 on EUR/USD D1 (PERF1, 2026-11-24): STOP.** 2007-2026, 325 signals, mean -0.030 signal-R at spread x2
   (t -0.87): no evidence of an edge; roughly flat before costs (c). One feed, one asset, one variant.
 - **Strategy 2 v0 on EUR/USD D1 (PERF2, 2026-11-25): STOP.** Same bars, 282 signals, mean -0.048 signal-R at spread x2
@@ -145,6 +155,13 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   (VR 1.17 / 1.28 at q = 240 / 360, 85th / 90th pct). Bounds: phi 0.08; kappa L20 0.30 (trend side 0.20); L120 0.80 (trend
   side 0.40; Amendment 1). Cost gate (decision N6): +0.023% gross per bar vs Binance spot 0.10% per fill: fail; mean reversion
   (B) closed. (c) No trend premise on any of the 4 dev markets above the bounds. Summary: `docs/research/FINDINGS3_PREM2_BTCH4.md`.
+- **PREM3 (2026-11-28/30): directional memory inside volatility regimes, 4 dev markets, q = 2-40 days.** Regime = trailing
+  20-day RMS vs its trailing 1-year median; A-1 variance ratio per regime; FX pooled and BTC families, bar 97.5th pct of
+  max|z| over 10: FX M 1.35 vs 3.09, BTC M 2.92 vs 3.25: **no flag -> S** (decision 8). Bounds (planted in one regime): FX
+  AR(1) 0.12 H / 0.08 L, momentum trend side 0.40, both signs 0.80; BTC AR(1) H 0.20, L > 0.30, momentum trend side 0.60 / 0.80,
+  reversal side > 1.20 (blind). Cancellation check FAIL (FX; BTC not demonstrable): uninformative about opposite-sign regime
+  effects (Amendment 3). (c) BTC H reversal / L trend at the 95.5th pct, stochvol row flags L: untested hypothesis, new data
+  only. Summary: `docs/research/FINDINGS4_PREM3_VolRegime.md`.
 - **Ehlers' 2015 "pink noise"** measurement is brown noise (f⁻²).
 
 ---
@@ -463,7 +480,22 @@ file's first rows exactly.
    Amendment 1 L120 ladder +-0.8 / 1.0 / 1.2): `tools/prem2.py` + 20 tests (written outside the planning chat after the criteria
    commit, reviewed before any run; K3 gap lengths added; tools 225); K3 PASS; runs `2265174`, `9253b78`; **read 1** `c0cda8d`
    (§3); decision N6 (A + cost gate; gate fail, B closed); **FINDINGS3** (`docs/research/FINDINGS3_PREM2_BTCH4.md`).
-   **Next: Decision N7, the next research question** (planning chat, one decision at a time). Options in FINDINGS3: volatility
+   **Decision N7 (2026-11-28, user: as recommended): V1 + S.** PREM3 = directional memory (PREM1 / PREM2 variance ratios)
+   tested separately in high- and low-volatility states on the 4 dev markets, outcome mapping pre-registered; no flag = stop
+   price-timing research on this dev set (S). Not chosen: V2 (volatility targeting; (b) the template already sizes by ATR, 1%
+   per 1.5 x ATR(14) stop, P6). Reason (c): sizing or a filter can only lift a zero-mean signal if the mean differs by regime;
+   PREM1 / PREM2 tested direction over the whole history only, so opposite-sign regime effects could cancel unseen.
+   Prediction (c): ~20-25% that any regime x horizon flags; if one does, reversal in high volatility more likely than trend.
+   Branch `prem3-vol-regime` from `7231c5e`. **PREM3 pre-registered 2026-11-29** (`docs/preregistration/PREM3_VolRegime_Criteria.md`;
+   decisions 1-8 R-a, A-1, H-b, P-b, F-b + 2,000 draws, PC-a, U1-U10, M-a; user: as recommended on each). **Next: build
+   `tools/prem3.py` + `tools/tests/test_prem3.py`** (run order 2), reviewed line by line before any run.
+   **PREM3 build + runs (2026-11-29/30):** `tools/prem3.py` + 35 tests (tools 260); Amendment 1 (clarifications), K4 PASS
+   (U1 2.2e-15), nulls (bars 3.091 / 3.245), stochvol, positive control (BTC run interrupted by a restart, rerun, first 4,962
+   rows byte-identical), Amendment 2 (ladder extension, explosive rows, unreached bounds), FX cancellation FAIL, Amendment 3
+   (read with limited claims); **read 1 `cb4dd0a`: no flag -> S**; FINDINGS4. **Next: Decision N8** (planning chat, one
+   decision at a time): a direction outside price-timing on this dev set. Kept untested, new data only: BTC H reversal /
+   L trend (PREM3); BTC reversal after > 3 sd 4h moves (PREM2). Confirmation set untouched; full-strategy variants 2.
+   **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template
    (mapping O), tuning anything on PREM2 numbers.
