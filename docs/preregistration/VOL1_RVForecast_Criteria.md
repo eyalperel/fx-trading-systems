@@ -226,4 +226,78 @@ Models 4; tree settings 6 (within-model tuning); RV definitions 1; horizons 1; d
 
 ## Amendments
 
-(none)
+### Amendment 1 — data-layer clarifications (Q1-Q4, 9.6), 2026-11-30, before any VOL1 code exists (no RV computed, no data read by VOL1)
+
+Clarifications only: each item fixes a reading that 9.1-9.6 leave open. No model, loss, decision rule, bootstrap or control
+changes; nothing is tuned. Decided in the planning chat one item at a time (Q1-b, Q2-c, Q3-a + Q3-s, 9.6 record, Q4-a; user:
+as recommended on each), committed before `tools/vol1.py` exists. Labels (a) / (b) / (c) as above.
+
+**A1.1 (Q1-b; 9.3 / 9.4): the price a day's first return starts from.** The first 5-minute return of a day starts from the
+last price before the day's first interval, taken from any earlier day whether or not that day counts under 9.5, **provided
+that price is stamped no more than 96 h before the day's start** (FX 17:00 New York, BTC 00:00 UTC). If it is older, the day
+has no first return: its RV starts at its own first price. Such days are counted and listed per market ("stale reference").
+A market's first day has no earlier price and so no first return (reported on its own line, "first day").
+- 96 h is a **convention, not sourced**, set before any RV exists.
+- (b) Reason: EUR/JPY has no quotes 2017-12-11 .. 2018-01-01 (PROJECT_STATE §7, step D); 9.4 covers "the overnight /
+  weekend gap", not a multi-week hole, which would enter one day's RV (and 22 days of HAR inputs) as a single squared return.
+- (b, by construction) An FX weekend reference is 48 h old at Monday's day start (Friday 17:00 close, A1.2, to Sunday
+  17:00); with a Monday holiday folded into Tuesday (A1.6) 72 h. (b) BTC's longest gap is 32 h (data record).
+
+**A1.2 (Q2-c + Q3-s; 9.1): FX records outside weekday days.** Order of operations on the M1 records returned by
+`r1_data.load_m1`:
+1. `classify(t, edge="same")` (`BAR_RULE`);
+2. every record whose day from step 1 (before holiday folding) is a Saturday or Sunday is **left out of the 5-minute price
+   series**;
+3. `_fold_holidays` on the remaining records.
+
+Step 2 covers, and the report counts separately: (i) weekend-gap records (Friday 20:00 .. Sunday 17:00 New York; r1_data
+drops these already); (ii) Friday records after 17:00:00 and before 20:00, which r1_data puts in a bar of their own dated
+Saturday; (iii) a record stamped exactly Sunday 17:00:00, which `classify` with edge "same" dates Sunday (it is neither in the
+gap, `< 17:00`, nor "after"). These records are not "dropped days" under 9.5.
+- Effect (b, by construction): Monday's first return starts from Friday's 17:00 close (A1.1), so the whole Friday 17:00 ->
+  Monday 17:00 move lies inside Monday's RV, as 9.4 ("RV is close-to-close") requires.
+- Why step 2 comes before step 3 (b): when 25 December or 1 January falls on a Saturday (2021, 2022), records dated that
+  Saturday would otherwise be folded into Monday by `_fold_holidays`.
+- (b) `r1_data.daily_bars` docstring: on EUR/USD the 453 records at or after Friday 17:00 are all stamped 17:00:00, so under
+  edge "same" they close Friday's day and (ii) may be empty there. (c) VOL1's day calendar differs from the template's Zorro
+  bars (`BAR_RULE` "own", which keeps the Saturday bar) only in (ii) and (iii).
+
+**A1.3 (Q3-a; 9.3): interval edges.** Interval k = 1..288 of a day starting at S is **(S + 5(k-1) min, S + 5k min]**: a record
+stamped exactly at an interval's end closes that interval, the same reading as `BAR_RULE` edge "same" for the day (the 17:00:00
+record closes interval 288). The interval's price is the close of the last record in it; an interval with no record carries the
+previous price (9.3).
+- (a) `barperiod.htm` states the opposite for Zorro's bars (a record stamped at the bar end belongs to the next bar); (b) R1
+  Amendment 1 (R1a run 1) found Zorro's daily bars follow "same". VOL1 follows the measured behaviour at both levels.
+- FX: the M1 stamp is the minute's close time ((a) `history.htm`, T6 "UTC timestamp of the close").
+- BTC: kline open time in ms (13 digits) or us (16 digits, divided by 1,000; any other length is an error), floored to the
+  5-minute grid; the kline closes the interval ending 5 min after the floored open time, and its close is that interval's
+  price. (b) The 241 off-grid bars (2018-02-09 09:58:14 .. 02-10 05:58:14) floor without collisions (data record `30ba95b`).
+
+**A1.4 (9.6, record only; no rule change): bid or ask.** (a) Zorro 3.11 manual, `price.htm`: "If not otherwise mentioned, all
+prices are ask prices." `history.htm`: candles "usually contain ask prices"; original bid data is to be converted to ask by
+adding the spread; T6 `fVal` = "additional data, usually ask-bid spread". (c) The quote side of the free history packages is
+not stated per file: VOL1's FX prices are recorded as **ask, taken as the template's series, not verified**. (c) If ask = bid
++ a time-varying spread, spread changes enter the 5-minute returns (most likely near the 17:00 rollover). Report item (not used
+by any rule): per FX market and year, the share of records with `fVal != 0` and its median.
+
+**A1.5 Data-layer report items and predictions.** Per market: days built; days dropped under 9.5; stale-reference days and the
+first day (A1.1); records left out by A1.2 by kind (i) / (ii) / (iii); folded days (A1.6); `fVal` summary (FX, A1.4); end
+date. Predictions (c),
+committed with this amendment, before the data layer runs:
+- stale-reference days: EUR/JPY >= 1 (the first day after 2018-01-01); EUR/USD 0; AUD/USD 0; BTC 0;
+- (ii) Friday-after-17:00 records: EUR/USD 0; AUD/USD and EUR/JPY on under 1% of Fridays;
+- (iii) Sunday 17:00:00 records: 0 or nearly 0 per FX market ((b) S4: real EUR/USD 2024 opens Sunday 17:01-17:09 New York);
+- folded days (A1.6): about the number of weekday 25 Decembers and 1 Januarys in each market's span (b, calendar count):
+  EUR/USD 30, AUD/USD 35, EUR/JPY 23, each +-1 for the first and last file's coverage.
+
+**A1.6 (Q4-a; 9.1 / 9.3 / 9.5): holiday-folded days.** A day that receives a holiday's records under `_fold_holidays` (A1.2
+step 3) is built from **n x 288 intervals**: each folded holiday day's 288 intervals (from that day's own 17:00 New York start)
+followed by its own 288, in time order. Records left out by A1.2 (the weekend between, e.g. Christmas on a Friday folded into
+Monday) are not in any interval; the price carries across them, so the first return after them lies inside the folded day.
+The 50% rule (9.5) applies to n x 288. The day's RV is close-to-close from the last close before the earliest folded holiday
+(A1.1 applies to that start). Folded days are counted and listed per market.
+- (a) 9.1 names holiday folding as a rule of the FX day; (b) R1 Amendment 1 (R1a run 1): Zorro's bars fold 2018-01-01,
+  2023-12-25 and 2024-01-01 into the next bar (Monday holidays); (c) folding across a weekend (a Friday holiday) is assumed to
+  follow the same rule, not checked against Zorro.
+- (c) A folded day holds about one to two days of variance: an outlier target about 1.4 times a year per FX market. Not
+  removed (no rule change); visible in the report. BTC has no holidays (9.2).
