@@ -408,3 +408,18 @@ p = (number of draws with (D* - D) <= D, A3.4 draws included) / 10,000 (no +1 co
   roughly uniform; the floor 22 seen to bind; same seed -> byte-identical p; an A3.4 draw seen to count in the numerator.
 
 Counts unchanged: models 4; tree settings 6 (within-model tuning); full-strategy variants 2. Confirmation set untouched.
+
+### Amendment 4 — the mean F / RV report (A4.1), 2026-12-01, before any step-3 code exists and before any model has been run on dev data
+
+Clarification only: fixes a reading that §6 and V11 leave open. No model, loss, decision rule, bootstrap or control changes;
+nothing is tuned; the quantity is information and the scoring of V11, not a pass condition. Decided in the build chat
+(A4.1-a; user: as recommended). State when decided (b): as Amendment 3 (`26c4fb5`); no step-3 code exists. Labels as above.
+
+**A4.1 (A4.1-a; §6 / V11): "mean F / RV".** Per market and model: mean(F) / mean(RV) over the A3.1 rows. Per model, the
+pooled value is the equal-weight mean over markets of the per-market values (the weighting of D and A3.2); **V11 is scored
+on the pooled value.** Reported alongside as information only: mean(RV / F) per market and model.
+- (b) Worked example: RV = 1, 3 and F = 2, 2: mean F / mean RV = 1.00; the mean of daily F / RV = (2 + 2/3) / 2 = 1.33, a
+  bias that is not there (low-RV days in the denominator).
+- (c) RV's right skew would make the daily-ratio reading systematically high on real data.
+
+Counts unchanged: models 4; tree settings 6 (within-model tuning); full-strategy variants 2. Confirmation set untouched.
