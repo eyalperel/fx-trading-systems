@@ -1,0 +1,300 @@
+"""VOL1: next-day 5-minute realized variance forecasting. Criteria docs/preregistration/VOL1_RVForecast_Criteria.md
+(dc6daf1) + Amendment 1 (f67addc). This file holds the DATA LAYER only (handoff order 1); models, loss, bootstrap and
+controls are added later (orders 2-4). Labels: (a) source states, (b) measurable, (c) inference.
+
+Rules implemented here (criteria section / Amendment 1 item):
+  9.1, A1.2, A1.6  FX day = 17:00 New York -> 17:00 New York via tools/r1_data.py: load_m1 (repeats removed), classify with
+                   edge "same" (BAR_RULE), weekend-dated records left out BEFORE holiday folding, _fold_holidays; a folded
+                   day is n x 288 intervals (its segments)
+  9.2              BTC day = 00:00 -> 00:00 UTC (one segment)
+  9.3, A1.3        interval k of a segment starting at S = (S + 300(k-1), S + 300k] s: a stamp on an interval's end closes it;
+                   interval price = close of the last record in it; empty intervals carry the previous price (0 return)
+  9.4, A1.1        a day's first return starts from the last earlier price if that price is stamped <= 96 h before the day's
+                   start (convention, not sourced); otherwise the day has no first return
+  9.5              a day counts if >= 50% of its n x 288 intervals hold a price (convention, not sourced)
+  9.6, A1.4        FX prices = the .t6 closes r1_data reads (ask per the Zorro manual, "usually"; not verified); fVal reported
+  9.8              guards: duplicated / non-increasing record or interval (raise), missing day (listed), gap across a day
+                   boundary (flagged), 49.7% / 50.3% coverage (tests)
+"""
+import argparse
+import csv
+import datetime as dt
+import glob
+import hashlib
+import json
+import os
+import sys
+import zipfile
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import r1_data as D  # noqa: E402
+
+STEP = 300                     # s, one 5-minute interval (9.3)
+DAY_S = 86400                  # s
+N_INT = DAY_S // STEP          # 288 intervals per day / per segment (9.5, A1.6)
+MAX_REF_AGE = 96 * 3600        # s, A1.1: convention, not sourced
+OLE_UNIX = 25569               # OLE day number of 1970-01-01
+FX_YEARS = {"EURUSD": range(2005, 2027), "AUDUSD": range(2002, 2027), "EURJPY": range(2010, 2027)}  # files on disk
+BTC_GLOB = "BTCUSDT-5m-*.zip"
+MARKETS = ("EURUSD", "AUDUSD", "EURJPY", "BTCUSDT")
+
+
+# ---- shared guards ---------------------------------------------------------------------------------------------------
+def check_increasing(x, what):
+    """9.8 guard: a duplicated or out-of-order record / interval stops the build."""
+    bad = np.nonzero(np.diff(x) <= 0)[0]
+    if len(bad):
+        raise ValueError(f"{what}: {len(bad)} non-increasing step(s), first at index {int(bad[0]) + 1}")
+
+
+# ---- FX (9.1, A1.2, A1.3, A1.6) --------------------------------------------------------------------------------------
+def ole_to_sec(t):
+    """OLE days (UTC) -> integer Unix seconds. (b) M1 stamps are whole minutes; anything off a whole second stops the build."""
+    s = (np.asarray(t, dtype=float) - OLE_UNIX) * DAY_S
+    r = np.round(s)
+    if np.any(np.abs(s - r) > 1e-3):
+        raise ValueError("FX stamps not on whole seconds")
+    return r.astype(np.int64)
+
+
+def ny17(ole_day):
+    """Unix seconds of 17:00 New York on the date with OLE day number ole_day."""
+    y, m, d = D._ymd(ole_day)
+    return int(dt.datetime(y, m, d, 17, tzinfo=D.NY).timestamp())
+
+
+def segment_start(seg_day):
+    """Start S of the FX segment of bar day seg_day = (17:00 NY of the previous date, 17:00 NY of seg_day].
+    Guard: must be 24 h. (b) New York changes DST on a Sunday at 02:00, inside the left-out weekend (A1.2), so no kept
+    segment should be 23 or 25 h; a planted Sunday segment must raise (test)."""
+    s, e = ny17(seg_day - 1), ny17(seg_day)
+    if e - s != DAY_S:
+        raise ValueError(f"segment {D.ymd_int(seg_day)} spans {e - s} s, not {DAY_S}")
+    return s
+
+
+def prev_weekday(ole_day):
+    d = ole_day - 1
+    while D.weekday(d) >= 5:
+        d -= 1
+    return d
+
+
+def fx_intervals(m1, report=None):
+    """M1 records (r1_data REC_DT, oldest first, repeats already removed by load_m1) -> interval table (see daily_rv).
+    A1.2 order: classify (edge "same") -> leave out every record whose bar day is a Saturday or Sunday -> _fold_holidays."""
+    t = ole_to_sec(m1["t"])
+    check_increasing(t, "FX records")
+    bday, gap, fri = D.classify(m1["t"], edge=D.BAR_RULE[0])
+    wknd = D.weekday(bday) >= 5
+    if np.any(gap & ~wknd):                                         # (b) by construction gap records are weekend-dated
+        raise ValueError("weekend-gap record with a weekday bar day")
+    if report is not None:
+        report.update(left_out_gap=int(gap.sum()),                  # (i)
+                      left_out_fri_after_17=int((fri & wknd).sum()),  # (ii) Friday 17:00:00 < t < 20:00 New York
+                      left_out_other=int((wknd & ~gap & ~fri).sum()))  # (iii) expected: Sunday 17:00:00 stamps only
+    keep = ~wknd
+    tk, pk, seg = t[keep], m1["c"][keep].astype(float), bday[keep]
+    day = D._fold_holidays(seg)                                      # A1.2 step 3, A1.6
+    E = -(-tk // STEP) * STEP                                        # A1.3: interval end, right-closed
+    last = np.r_[E[1:] != E[:-1], True]                              # last record of each interval
+    first = np.r_[True, E[1:] != E[:-1]]
+    if np.any(seg[first] != seg[last]) or np.any(day[first] != day[last]):
+        raise ValueError("an interval straddles two days")           # (b) day edges lie on the 5-minute grid
+    E, p, rt, seg, day = E[last], pk[last], tk[last], seg[last], day[last]
+    S_seg = {d: segment_start(d) for d in np.unique(seg)}
+    Sv = np.array([S_seg[d] for d in seg])
+    if np.any((E <= Sv) | (E > Sv + DAY_S)):
+        raise ValueError("interval outside its segment")
+    days = {}
+    for d, sg in np.unique(np.stack([day, seg], axis=1), axis=0):    # (day, segment) pairs, sorted (one pass)
+        days.setdefault(int(d), []).append(int(sg))
+    for d, segs in days.items():
+        days[d] = dict(n_seg=len(segs), S=S_seg[segs[0]], E_prev=ny17(prev_weekday(segs[0])), segs=segs)
+    return dict(E=E, p=p, rt=rt, day=day.astype(np.int64), days=days, kind="fx")
+
+
+def fval_summary(m1):
+    """A1.4 report item, not used by any rule: per year, share of records with fVal != 0 and the median of the nonzero."""
+    yr = (ole_to_sec(m1["t"]).astype("datetime64[s]").astype("datetime64[Y]").astype(int) + 1970)
+    out = {}
+    for y in np.unique(yr):
+        v = m1["val"][yr == y]
+        nz = v[v != 0]
+        out[int(y)] = dict(records=int(len(v)), share_nonzero=float(len(nz) / len(v)),
+                           median_nonzero=float(np.median(nz)) if len(nz) else None)
+    return out
+
+
+# ---- BTC (9.2, 9.7, A1.3) --------------------------------------------------------------------------------------------
+def norm_open_ms(s):
+    """A1.3: kline open time -> ms. 13 digits = ms; 16 digits = us (from 2025), divided by 1,000; any other length raises."""
+    s = s.strip()
+    if len(s) == 13:
+        return int(s)
+    if len(s) == 16:
+        return int(s) // 1000
+    raise ValueError(f"kline open time of unexpected length {len(s)}: {s!r}")
+
+
+def load_btc(zip_dir):
+    """Open times (ms) and closes (column 5) from every BTCUSDT-5m-*.zip, in file order."""
+    files = sorted(glob.glob(os.path.join(zip_dir, BTC_GLOB)))
+    if not files:
+        raise SystemExit("no " + BTC_GLOB + " in " + zip_dir)
+    ot, c = [], []
+    for f in files:
+        with zipfile.ZipFile(f) as z:
+            for nm in z.namelist():
+                for line in z.read(nm).decode().splitlines():
+                    q = line.split(",")
+                    ot.append(norm_open_ms(q[0]))
+                    c.append(float(q[4]))
+    return np.array(ot, dtype=np.int64), np.array(c), len(files)
+
+
+def btc_intervals(open_ms, close, report=None):
+    """Klines -> interval table. A1.3: open time floored to the 5-minute grid; the kline closes the interval ending 300 s
+    later; its close is the interval's price. Day = UTC date of (E - 1 s), so E = 00:00 closes the previous day.
+    (c) Recorded approximations: the 241 off-grid klines (2018-02-09/10, open 3 min 14 s past the grid) put their close
+    in an interval ending up to 3 min 14 s before it was set; a price's stamp is taken as E, not Binance's E - 1 ms."""
+    open_ms = np.asarray(open_ms, dtype=np.int64)
+    check_increasing(open_ms, "BTC klines")
+    E = open_ms // (STEP * 1000) * STEP + STEP
+    check_increasing(E, "BTC intervals after flooring")             # two klines in one interval stop the build
+    day = (E - 1) // DAY_S
+    if report is not None:
+        report.update(off_grid=int(np.sum(open_ms % (STEP * 1000) != 0)))
+    days = {int(d): dict(n_seg=1, S=int(d) * DAY_S, E_prev=int(d) * DAY_S, segs=[int(d)]) for d in np.unique(day)}
+    return dict(E=E, p=np.asarray(close, dtype=float), rt=E.copy(), day=day, days=days, kind="btc")
+
+
+# ---- RV per day (9.3-9.5, A1.1, A1.6) --------------------------------------------------------------------------------
+def daily_rv(iv, max_age=MAX_REF_AGE):
+    """One row per day that holds at least one priced interval. With carry-forward (9.3) the RV of a day is the sum of
+    squared log changes between its consecutive priced intervals, plus (A1.1) the squared change from the reference
+    price = the last priced interval before the day, if stamped <= max_age before the day's start S.
+    gap_across: the previous calendar day's last interval held no price (9.8; FX previous weekday, BTC previous date)."""
+    E, rt, day = iv["E"], iv["rt"], iv["day"]
+    lp = np.log(iv["p"])
+    check_increasing(E, "intervals")
+    if np.any(np.diff(day) < 0):
+        raise ValueError("days out of order")
+    starts = np.r_[0, np.nonzero(np.diff(day))[0] + 1]
+    ends = np.r_[starts[1:], len(E)]
+    rows = []
+    for a, b in zip(starts, ends):
+        info = iv["days"][int(day[a])]
+        n_int = N_INT * info["n_seg"]
+        priced = int(b - a)
+        rv = float(np.sum(np.diff(lp[a:b]) ** 2))
+        if a == 0:
+            ref, age, gap_across = "first_day", float("nan"), False
+        else:
+            age_s = info["S"] - int(rt[a - 1])
+            if age_s < 0:
+                raise ValueError("reference price after the day's start")
+            if age_s <= max_age:
+                rv += float((lp[a] - lp[a - 1]) ** 2)
+                ref = "ok"
+            else:
+                ref = "stale"
+            age = age_s / 3600.0
+            gap_across = bool(rt[a - 1] <= info["E_prev"] - STEP)
+        rows.append(dict(day=int(day[a]), n_seg=info["n_seg"], n_int=n_int, priced=priced,
+                         counts=2 * priced >= n_int, rv=rv, ref=ref, ref_age_h=age, gap_across=gap_across))
+    zero = [r["day"] for r in rows if r["counts"] and r["rv"] <= 0.0]
+    if zero:                                   # guard G0-a (2026-12-01): ln(RV) in log-HAR and QLIKE need RV > 0
+        raise ValueError(f"{len(zero)} counted day(s) with RV = 0 (frozen price), first day id {zero[0]}")
+    return rows
+
+
+def missing_days(iv):
+    """9.8: calendar days with no priced interval. FX: weekdays between the first and last segment (holidays listed
+    apart); BTC: every UTC date between the first and last day."""
+    present = {s for d in iv["days"].values() for s in d["segs"]}
+    lo, hi = min(present), max(present)
+    cal = [d for d in range(lo, hi + 1) if iv["kind"] == "btc" or D.weekday(d) < 5]
+    miss = [d for d in cal if d not in present]
+    if iv["kind"] == "fx":
+        hol = [d for d in miss if (D._ymd(d)[1] * 100 + D._ymd(d)[2]) in D.HOLIDAYS]
+        return [d for d in miss if d not in hol], hol
+    return miss, []
+
+
+def ymd(iv, d):
+    if iv["kind"] == "fx":
+        return D.ymd_int(d)
+    x = dt.datetime.fromtimestamp(int(d) * DAY_S, dt.timezone.utc)
+    return x.year * 10000 + x.month * 100 + x.day
+
+
+# ---- per-market build + report (A1.5) --------------------------------------------------------------------------------
+def build(market, history, btc_dir):
+    rep = dict(market=market)
+    if market == "BTCUSDT":
+        ot, c, nf = load_btc(btc_dir)
+        rep.update(files=nf, klines=int(len(ot)))
+        iv = btc_intervals(ot, c, rep)
+    else:
+        lr = {}
+        m1 = D.load_m1(history, stem=market, years=FX_YEARS[market], report=lr)
+        rep.update(load_m1=lr)
+        iv = fx_intervals(m1, rep)
+        rep["fval"] = fval_summary(m1)
+    rows = daily_rv(iv)
+    miss, miss_hol = missing_days(iv)
+    rep.update(
+        intervals=int(len(iv["E"])), days_built=len(rows), days_counted=sum(r["counts"] for r in rows),
+        days_dropped_9_5=sum(not r["counts"] for r in rows),
+        first_day=ymd(iv, rows[0]["day"]), last_day=ymd(iv, rows[-1]["day"]),
+        stale_reference=[ymd(iv, r["day"]) for r in rows if r["ref"] == "stale"],
+        gap_across=[ymd(iv, r["day"]) for r in rows if r["gap_across"]],
+        folded_days=[ymd(iv, r["day"]) for r in rows if r["n_seg"] > 1],
+        missing_days=[ymd(iv, d) for d in miss], missing_holidays=[ymd(iv, d) for d in miss_hol])
+    for r in rows:
+        r["ymd"] = ymd(iv, r["day"])
+    return rows, rep
+
+
+COLS = ("ymd", "n_seg", "n_int", "priced", "counts", "rv", "ref", "ref_age_h", "gap_across")
+
+
+def write_rows(rows, path):
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(COLS)
+        for r in rows:
+            w.writerow([r["ymd"], r["n_seg"], r["n_int"], r["priced"], int(r["counts"]), repr(r["rv"]), r["ref"],
+                        "" if r["ref"] == "first_day" else f"{r['ref_age_h']:.4f}", int(r["gap_across"])])
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    d = sub.add_parser("data", help="build daily RV for the 4 dev markets + data report (A1.5)")
+    d.add_argument("--history", default="C:/Zorro/History")
+    d.add_argument("--btc", default="data/crypto/binance_btcusdt_5m")
+    d.add_argument("--out", default="analysis/vol1/results")
+    d.add_argument("--markets", nargs="+", default=list(MARKETS), choices=MARKETS)
+    a = ap.parse_args(argv)
+    os.makedirs(a.out, exist_ok=True)
+    report = {}
+    for m in a.markets:
+        rows, rep = build(m, a.history, a.btc)
+        rep["csv_sha256"] = write_rows(rows, os.path.join(a.out, f"VOL1_RV_{m}.csv"))
+        report[m] = rep
+        print(f"{m}: days {rep['days_built']}, counted {rep['days_counted']}, dropped {rep['days_dropped_9_5']}, "
+              f"stale {len(rep['stale_reference'])}, folded {len(rep['folded_days'])}, missing {len(rep['missing_days'])}, "
+              f"{rep['first_day']}..{rep['last_day']}")
+    with open(os.path.join(a.out, "VOL1_data_report.json"), "w", newline="\n") as f:
+        json.dump(report, f, indent=1)
+
+
+if __name__ == "__main__":
+    main()

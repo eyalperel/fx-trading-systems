@@ -1,0 +1,197 @@
+"""Tests for tools/vol1.py, data layer (VOL1 criteria 9.1-9.8 + Amendment 1, f67addc). Synthetic inputs only."""
+import datetime as dt
+import math
+import os
+import sys
+import unittest
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+import r1_data as D  # noqa: E402
+import vol1 as V  # noqa: E402
+
+DAY = V.DAY_S
+L = math.log
+
+
+def btc(points):
+    """BTC interval table from (interval end E in s, price) pairs: kline open = E - 300 s, in ms."""
+    E = np.array([e for e, _ in points], dtype=np.int64)
+    return V.btc_intervals((E - V.STEP) * 1000, [p for _, p in points])
+
+
+def by_day(rows):
+    return {r["day"]: r for r in rows}
+
+
+def m1(records):
+    """r1_data REC_DT records from (y, m, d, hh, mm, ss, price) in New York local time, oldest first."""
+    a = np.zeros(len(records), dtype=D.REC_DT)
+    for i, (y, mo, d, hh, mi, ss, p) in enumerate(records):
+        a["t"][i] = D.dt_to_ole(dt.datetime(y, mo, d, hh, mi, ss, tzinfo=D.NY).astimezone(D.UTC))
+        a["h"][i] = a["l"][i] = a["o"][i] = a["c"][i] = p
+    return a
+
+
+def ole(y, m, d):
+    return (dt.date(y, m, d) - dt.date(1899, 12, 30)).days
+
+
+# ---- U-check: RV of a hand path (9.3, 9.4, A1.1) -----------------------------------------------------------------------
+class HandPath(unittest.TestCase):
+    def test_two_days(self):
+        # day 0: prices 100, 101, 99 at 00:05, 00:10, 00:15; first day, so no first return:
+        #   RV0 = ln(101/100)^2 + ln(99/101)^2 = 0.009950331^2 + (-0.020000667)^2 = 9.90091e-5 + 4.00027e-4 = 4.99036e-4
+        # day 1: price 100 at 00:05; reference 99 stamped 00:15 of day 0, age 23.75 h <= 96 h:
+        #   RV1 = ln(100/99)^2 = 0.010050336^2 = 1.01009e-4
+        rows = by_day(V.daily_rv(btc([(300, 100.0), (600, 101.0), (900, 99.0), (DAY + 300, 100.0)])))
+        self.assertAlmostEqual(rows[0]["rv"], 4.99036e-4, delta=1e-9)
+        self.assertAlmostEqual(rows[0]["rv"], L(101 / 100) ** 2 + L(99 / 101) ** 2, delta=1e-15)
+        self.assertEqual(rows[0]["ref"], "first_day")
+        self.assertAlmostEqual(rows[1]["rv"], 1.01009e-4, delta=1e-9)
+        self.assertEqual(rows[1]["ref"], "ok")
+        self.assertEqual(rows[1]["ref_age_h"], 23.75)
+
+    def test_carry_forward_is_zero_return(self):
+        # an empty interval between two prices adds nothing: RV over 00:05, (empty 00:10), 00:15 = ln(102/100)^2
+        rows = V.daily_rv(btc([(300, 100.0), (900, 102.0)]))
+        self.assertAlmostEqual(rows[0]["rv"], L(102 / 100) ** 2, delta=1e-15)
+
+    def test_midnight_interval_closes_previous_day(self):
+        # A1.3: E = 24:00 closes interval 288 of day 0, not interval 1 of day 1
+        rows = V.daily_rv(btc([(300, 1.0), (DAY, 2.0)]))
+        self.assertEqual(len(rows), 1)
+        self.assertAlmostEqual(rows[0]["rv"], L(2.0) ** 2, delta=1e-15)
+
+
+# ---- 9.5: the 50% rule at 49.7% / 50.3% (9.8) ---------------------------------------------------------------------------
+class Coverage(unittest.TestCase):
+    def day_with(self, n):
+        return V.daily_rv(btc([(V.STEP * (k + 1), 100.0 + k) for k in range(n)]))[0]
+
+    def test_143_of_288_dropped(self):                 # 49.65%
+        r = self.day_with(143)
+        self.assertEqual((r["priced"], r["n_int"], r["counts"]), (143, 288, False))
+
+    def test_144_of_288_counts(self):                  # exactly 50%: ">= 50%"
+        self.assertTrue(self.day_with(144)["counts"])
+
+    def test_145_of_288_counts(self):                  # 50.35%
+        self.assertTrue(self.day_with(145)["counts"])
+
+    def test_counted_day_with_zero_rv_raises(self):    # guard G0-a: 144 intervals, one constant price
+        with self.assertRaises(ValueError):
+            V.daily_rv(btc([(V.STEP * (k + 1), 100.0) for k in range(144)]))
+        V.daily_rv(btc([(V.STEP * (k + 1), 100.0) for k in range(143)]))          # not counted: no raise
+
+
+# ---- 9.8 guards seen to fire ---------------------------------------------------------------------------------------------
+class Guards(unittest.TestCase):
+    def test_duplicated_kline_raises(self):
+        with self.assertRaises(ValueError):
+            V.btc_intervals([0, 300000, 300000], [1.0, 2.0, 3.0])
+
+    def test_two_klines_in_one_interval_raise(self):    # off-grid kline floored onto a taken interval
+        with self.assertRaises(ValueError):
+            V.btc_intervals([0, 100000], [1.0, 2.0])
+
+    def test_duplicated_fx_record_raises(self):
+        a = m1([(2021, 3, 2, 10, 0, 0, 1.0), (2021, 3, 2, 10, 1, 0, 1.1)])
+        with self.assertRaises(ValueError):
+            V.fx_intervals(np.concatenate([a, a[1:]]))
+
+    def test_stamp_lengths(self):
+        self.assertEqual(V.norm_open_ms("1514764800000"), 1514764800000)          # 13 digits, ms
+        self.assertEqual(V.norm_open_ms("1735689600000000"), 1735689600000)       # 16 digits, us / 1,000
+        for bad in ("151476480000", "15147648000000", "1735689600000000000"):
+            with self.assertRaises(ValueError):
+                V.norm_open_ms(bad)
+
+    def test_23h_segment_raises(self):                   # Sunday 2021-03-14 holds the DST change: 23 h
+        with self.assertRaises(ValueError):
+            V.segment_start(ole(2021, 3, 14))
+        self.assertEqual(V.segment_start(ole(2021, 3, 15)) + DAY, V.ny17(ole(2021, 3, 15)))
+
+    def test_missing_day_listed_and_reference_spans_it(self):
+        rows = by_day(V.daily_rv(iv := btc([(DAY - V.STEP * 2, 1.0), (DAY, 2.0), (3 * DAY + 300, 4.0)])))
+        miss, _ = V.missing_days(iv)
+        self.assertEqual(miss, [1, 2])                               # days 1 and 2 hold no price
+        self.assertEqual((rows[3]["ref"], rows[3]["ref_age_h"]), ("ok", 48.0))   # reference = 24:00 of day 0
+        self.assertTrue(rows[3]["gap_across"])
+        self.assertAlmostEqual(rows[3]["rv"], L(4.0 / 2.0) ** 2, delta=1e-15)
+
+    def test_gap_across_boundary_flagged(self):
+        # day 0's last interval (23:55-24:00] empty; day 1 starts from the price of (23:50-23:55], age 300 s
+        rows = by_day(V.daily_rv(btc([(DAY - V.STEP, 1.0), (DAY + 300, 2.0), (DAY + 600, 3.0), (2 * DAY, 3.0),
+                                      (2 * DAY + 300, 3.5)])))
+        self.assertTrue(rows[1]["gap_across"])
+        self.assertAlmostEqual(rows[1]["ref_age_h"], 300 / 3600, delta=1e-15)
+        self.assertFalse(rows[2]["gap_across"])
+
+
+# ---- A1.1: the 96 h rule -------------------------------------------------------------------------------------------------
+class Reference(unittest.TestCase):
+    def test_96h_inclusive_and_beyond(self):
+        ok = by_day(V.daily_rv(btc([(4 * DAY - 96 * 3600, 1.0), (4 * DAY + 300, 2.0)])))
+        self.assertEqual((ok[4]["ref"], ok[4]["ref_age_h"]), ("ok", 96.0))          # exactly 96 h: included
+        self.assertAlmostEqual(ok[4]["rv"], L(2.0) ** 2, delta=1e-15)
+        st = by_day(V.daily_rv(btc([(4 * DAY - 96 * 3600 - 300, 1.0), (4 * DAY + 300, 2.0), (4 * DAY + 600, 3.0)])))
+        self.assertEqual(st[4]["ref"], "stale")                                      # 96 h + 5 min: no first return
+        self.assertAlmostEqual(st[4]["rv"], L(3.0 / 2.0) ** 2, delta=1e-15)
+
+
+# ---- A1.2, A1.3, A1.6 on synthetic FX weeks -----------------------------------------------------------------------------
+class FXWeekend(unittest.TestCase):
+    def test_christmas_saturday_2021(self):
+        # 25 Dec 2021 is a Saturday: the Friday 18:00 record is dated Saturday (holiday) by classify and must be left out
+        # BEFORE folding (A1.2), not folded into Monday. Monday starts from Friday's 17:00:00 close (48 h, A1.1).
+        rep = {}
+        a = m1([(2021, 12, 23, 17, 5, 0, 1.0), (2021, 12, 24, 17, 0, 0, 1.125),    # Friday's day; 17:00:00 closes it
+                (2021, 12, 24, 18, 0, 0, 5.0),                                       # (ii) Friday after 17:00
+                (2021, 12, 25, 12, 0, 0, 6.0),                                       # (i) weekend gap
+                (2021, 12, 26, 17, 0, 0, 7.0),                                       # (iii) Sunday 17:00:00
+                (2021, 12, 26, 17, 3, 0, 1.25), (2021, 12, 27, 17, 0, 0, 1.5)])      # Monday's day
+        iv = V.fx_intervals(a, rep)
+        rows = by_day(V.daily_rv(iv))
+        mon = rows[ole(2021, 12, 27)]
+        self.assertEqual((rep["left_out_gap"], rep["left_out_fri_after_17"], rep["left_out_other"]), (1, 1, 1))
+        self.assertEqual(sorted(rows), [ole(2021, 12, 24), ole(2021, 12, 27)])
+        self.assertEqual((mon["n_seg"], mon["ref"], mon["ref_age_h"]), (1, "ok", 48.0))
+        self.assertAlmostEqual(mon["rv"], L(1.25 / 1.125) ** 2 + L(1.5 / 1.25) ** 2, delta=1e-15)  # exact in float32
+        self.assertFalse(mon["gap_across"])                                          # previous weekday Friday closed
+
+    def test_christmas_friday_2020_folds_into_monday(self):
+        # 25 Dec 2020 is a Friday: its day (Thu 17:00 .. Fri 17:00) folds into Monday 28 Dec (A1.6): n_seg 2, n_int 576;
+        # RV from Thursday's 17:00:00 close (age 0) through Friday, across the weekend, to Monday's close.
+        a = m1([(2020, 12, 24, 17, 0, 0, 1.0), (2020, 12, 25, 10, 0, 0, 1.125),
+                (2020, 12, 27, 17, 10, 0, 1.25), (2020, 12, 28, 17, 0, 0, 1.5)])
+        rows = by_day(V.daily_rv(V.fx_intervals(a)))
+        mon = rows[ole(2020, 12, 28)]
+        self.assertEqual((mon["n_seg"], mon["n_int"], mon["priced"], mon["ref_age_h"]), (2, 576, 3, 0.0))
+        self.assertAlmostEqual(mon["rv"], L(1.125) ** 2 + L(1.25 / 1.125) ** 2 + L(1.5 / 1.25) ** 2, delta=1e-15)
+        self.assertNotIn(ole(2020, 12, 25), rows)
+
+    def test_interval_edge_same(self):
+        # A1.3: 10:05:00 closes (10:00, 10:05]; 10:05:01 would be next, but M1 stamps are whole minutes: 10:06 is next
+        a = m1([(2021, 3, 2, 10, 1, 0, 1.0), (2021, 3, 2, 10, 5, 0, 1.1), (2021, 3, 2, 10, 6, 0, 1.2)])
+        iv = V.fx_intervals(a)
+        self.assertEqual(len(iv["E"]), 2)
+        self.assertAlmostEqual(iv["p"][0], 1.1, delta=1e-6)                         # last record of the interval
+
+    def test_missing_weekday_listed_holiday_apart(self):
+        a = m1([(2020, 12, 23, 12, 0, 0, 1.0), (2020, 12, 28, 12, 0, 0, 1.1)])     # Thu 24 and Fri 25 empty
+        miss, hol = V.missing_days(V.fx_intervals(a))
+        self.assertEqual((miss, hol), ([ole(2020, 12, 24)], [ole(2020, 12, 25)]))
+
+
+class FVal(unittest.TestCase):
+    def test_summary(self):
+        a = m1([(2021, 3, 2, 10, 0, 0, 1.0), (2021, 3, 2, 10, 1, 0, 1.0), (2021, 3, 2, 10, 2, 0, 1.0)])
+        a["val"][:] = [0.0, 2.0, 4.0]
+        self.assertEqual(V.fval_summary(a), {2021: dict(records=3, share_nonzero=2 / 3, median_nonzero=3.0)})
+
+
+if __name__ == "__main__":
+    unittest.main()
