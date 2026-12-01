@@ -268,7 +268,7 @@ class Guards(unittest.TestCase):
     def test_sha_mismatch_refused(self):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "a.csv")
-            open(p, "w").write("x\n")
+            open(p, "w", newline="\n").write("x\n")      # bytes b"x\n" on Windows too (sha below)
             h = hashlib.sha256(b"x\n").hexdigest()
             P.check_sha([p], [h[:16]])
             with self.assertRaises(SystemExit):
@@ -280,7 +280,7 @@ class Guards(unittest.TestCase):
 
     def test_files_list_needs_every_role(self):
         with tempfile.TemporaryDirectory() as d:
-            p = os.path.join(d, "a.csv"); open(p, "w").write("x\n")
+            p = os.path.join(d, "a.csv"); open(p, "w", newline="\n").write("x\n")
             h = hashlib.sha256(b"x\n").hexdigest()[:16]
             fl = os.path.join(d, "files.txt")
             open(fl, "w").write("".join(f"{r} {p} {h}\n" for r in ("fx_null", "fx_sv", "fx_pc", "btc_null")))
