@@ -497,5 +497,103 @@ class InnerSplit(unittest.TestCase):
         self.assertEqual(left, 2)
 
 
+# ---- T: A2.6 stopping rule (pure) and the xgboost fit (§7) ------------------------------------------------------------------
+class StopRound(unittest.TestCase):
+    def test_constants(self):
+        self.assertEqual(V.GRID, ((2, 0.03), (2, 0.1), (3, 0.03), (3, 0.1), (4, 0.03), (4, 0.1)))
+        self.assertEqual((V.TREE_CAP, V.PATIENCE, V.TREE_SEED), (1000, 50, 20261130))
+
+    def test_tie_goes_to_earliest(self):
+        # 3, 2, 2, 5, 5 with patience 2: best 2 at round 2; round 3 ties (not strictly lower); round 4 is 2 rounds past
+        self.assertEqual(V.stop_round([3, 2, 2, 5, 5], patience=2), 2)
+
+    def test_later_minimum_after_stop_ignored(self):
+        # 3, 2, 4, 4, 4, 1 with patience 3: stop at round 5 (3 rounds without improvement); the 1 at round 6 is not seen
+        self.assertEqual(V.stop_round([3, 2, 4, 4, 4, 1], patience=3), 2)
+
+    def test_improvement_on_the_last_patient_round_counts(self):
+        # 3, 2, 4, 4, 1 with patience 3: round 5 improves before the stop check -> 5 trees
+        self.assertEqual(V.stop_round([3, 2, 4, 4, 1], patience=3), 5)
+
+    def test_cap(self):
+        self.assertEqual(V.stop_round([5, 4, 3, 2, 1], patience=50, cap=3), 3)
+
+    def test_all_nan_raises(self):
+        with self.assertRaises(ValueError):
+            V.stop_round([float("nan")] * 5, patience=2)
+
+
+try:
+    import xgboost  # noqa: F401
+    HAVE_XGB = True
+except ImportError:
+    HAVE_XGB = False
+
+
+@unittest.skipUnless(HAVE_XGB, "xgboost not installed")
+class Trees(unittest.TestCase):
+    CAP, PAT = 120, 20                                       # small for test speed; the real values are checked above
+
+    def fit(self, rows):
+        return V.fit_T(rows, cap=self.CAP, patience=self.PAT)
+
+    def rows(self, with_c=False):
+        rng = np.random.default_rng(11)
+        b = np.array([0.40, 0.35, 0.15])
+        s = {"A": (ymd_days("2010-01-01", 1500), sim_log_har(-9.0, b, 0.5, 1500, rng)),
+             "B": (ymd_days("2010-01-01", 1500), sim_log_har(-7.5, b, 0.5, 1500, rng))}
+        if with_c:                                           # C: the last 200 days only -> all its rows in validation
+            s["C"] = (ymd_days("2010-01-01", 1500)[-200:], sim_log_har(-8.0, b, 0.5, 200, rng))
+        return V.pooled_rows(s)
+
+    def test_byte_reproducible(self):                        # A2.6: two fits, identical forecasts byte for byte
+        R = self.rows()
+        f1, f2 = self.fit(R), self.fit(R)
+        self.assertEqual((f1["depth"], f1["eta"], f1["trees"]), (f2["depth"], f2["eta"], f2["trees"]))
+        self.assertEqual(V.forecast_T(f1, R).tobytes(), V.forecast_T(f2, R).tobytes())
+
+    def test_fit_record(self):
+        R = self.rows()
+        f = self.fit(R)
+        self.assertIn((f["depth"], f["eta"]), V.GRID)
+        self.assertTrue(1 <= f["trees"] <= self.CAP)
+        self.assertEqual(len(f["settings"]), 6)
+        self.assertEqual(f["val_qlike"], min(t["val_qlike"] for t in f["settings"]))
+        self.assertGreaterEqual(f["val_rows"], int(0.2 * len(R["y"])))
+        self.assertEqual((f["left_out"], f["val_scored"]), (0, f["val_rows"]))
+        self.assertTrue(0.2 < f["s2"] < 0.35, f["s2"])       # planted sigma^2 = 0.25 plus fit error
+        self.assertEqual(sorted(f["means"]), ["A", "B"])
+        self.assertTrue(f["xgboost"])
+        F = V.forecast_T(f, R)
+        self.assertTrue(np.all(np.isfinite(F) & (F > 0)))
+
+    def test_market_without_inner_rows_left_out(self):       # A2.3
+        R = self.rows(with_c=True)
+        f = self.fit(R)
+        nc = int(np.sum(R["m"] == "C"))                      # 200 - 22 = 178 rows, all in validation
+        self.assertEqual(nc, 178)
+        self.assertEqual(f["left_out"], nc)
+        self.assertEqual(f["val_scored"], f["val_rows"] - nc)
+        self.assertIn("C", f["means"])                       # C still enters the whole-window refit (§7)
+
+    def test_unknown_market_raises(self):
+        R = self.rows()
+        f = self.fit(R)
+        R2 = dict(R, m=np.full(len(R["m"]), "Z"))
+        with self.assertRaises(ValueError):
+            V.forecast_T(f, R2)
+
+    def test_leakage_in_expanding(self):                     # §11 leakage test for T: future spike, earlier forecasts fixed
+        import functools
+        fitT = functools.partial(V.fit_T, cap=60, patience=15)
+        ex = Expanding()
+        R0, _ = V.expanding(ex.series(), fitT, V.forecast_T)
+        R1, _ = V.expanding(ex.series(spike=True), fitT, V.forecast_T)
+        d = int(R0["t1"][(R0["m"] == "A") & (R0["k"] == ex.D_SPIKE_K)][0])
+        early = R0["fc"] & (R0["t1"] <= d)
+        np.testing.assert_array_equal(R0["F"][early], R1["F"][early])
+        self.assertTrue(np.all(np.isfinite(R0["F"][R0["fc"]])))
+
+
 if __name__ == "__main__":
     unittest.main()

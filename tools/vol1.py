@@ -1,6 +1,7 @@
 """VOL1: next-day 5-minute realized variance forecasting. Criteria docs/preregistration/VOL1_RVForecast_Criteria.md
-(dc6daf1) + Amendment 1 (f67addc). This file holds the DATA LAYER (handoff order 1) and, below it, the MODELS (order 2,
-being built: series, HAR inputs, B1, B2, H, expanding window, QLIKE, tree tuning pieces so far); loss, bootstrap and controls are added later (orders 3-4).
+(dc6daf1) + Amendment 1 (f67addc). This file holds the DATA LAYER (handoff order 1) and, below it, the MODELS
+(order 2: series, HAR inputs, B1, B2, H, expanding window, QLIKE, T; F-b path to come); loss, bootstrap and controls
+are added later (orders 3-4). Amendment 2 (28fc387): model clarifications A2.1-A2.6.
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / Amendment 1 item):
@@ -467,6 +468,97 @@ def inner_means(y, m, val):
     means = {str(k): float(y[~val & (m == k)].mean()) for k in np.unique(m[~val])}
     has = np.array([str(k) in means for k in m])
     return means, val & has, int(np.sum(val & ~has))
+
+
+# ---- T: gradient-boosted trees on HAR's inputs (§7 + Amendment 2) ----------------------------------------------------
+GRID = tuple((d, lr) for d in (2, 3, 4) for lr in (0.03, 0.1))   # §7, in A2.6 tie order; conventional, not sourced
+TREE_CAP, PATIENCE = 1000, 50                                    # §7; conventional defaults, not sourced
+TREE_SEED = 20261130                                             # A2.6
+
+
+def stop_round(curve, patience=PATIENCE, cap=TREE_CAP):
+    """A2.6 early stopping on a per-round validation QLIKE curve (curve[i] = after i + 1 trees). Scan in order; an
+    improvement must be strictly lower; stop once `patience` rounds pass without one, or at `cap`. Returns the tree count
+    of the best round (earliest on ties). Values after the stop are never looked at."""
+    best, bi = np.inf, -1
+    for i, v in enumerate(curve[:cap]):
+        if v < best:
+            best, bi = v, i
+        elif i - bi >= patience:
+            break
+    if bi < 0:
+        raise ValueError("no finite validation QLIKE")
+    return bi + 1
+
+
+def _xgb():
+    import xgboost as xgb                                        # imported here: the data layer must not need it
+    return xgb
+
+
+def _demean(rows, means):
+    mu = np.array([means[str(k)] for k in rows["m"]])
+    return rows["x"] - mu[:, None], rows["y"] - mu, mu
+
+
+def fit_T(rows, grid=GRID, cap=TREE_CAP, patience=PATIENCE):
+    """§7 + A2.2-A2.6 for one yearly refit. rows: training rows (pooled_rows columns).
+    1. Inner split by whole dates (A2.2); per-market means from inner-training rows only (§7); markets without one are
+       left out of validation scoring (A2.3).
+    2. Each setting (grid order) trains `cap` trees on the inner part; validation QLIKE (A2.4 / A2.5, qlike_logres) is
+       recorded after every tree; stop_round applies A2.6. The lowest stopped QLIKE wins; ties -> first in grid order.
+    3. s2 = var(ddof=1) of the chosen setting's validation residuals at its stopped count (§7, A2.5).
+    4. Refit the chosen setting with that tree count on the whole window, demeaned by whole-window means (§7).
+    Booster parameters passed: max_depth, eta, seed, nthread only (A2.6)."""
+    xgb = _xgb()
+    val = inner_split(rows["t1"])
+    mu_in, scored, left_out = inner_means(rows["y"], rows["m"], val)
+    tr = {c: v[~val] for c, v in rows.items()}
+    va = {c: v[scored] for c, v in rows.items()}
+    Xtr, ytr, _ = _demean(tr, mu_in)
+    Xva, yva, _ = _demean(va, mu_in)
+    dtr, dva = xgb.DMatrix(Xtr, label=ytr), xgb.DMatrix(Xva, label=yva)
+
+    tried = []
+    for d, lr in grid:
+        p = dict(max_depth=d, eta=lr, seed=TREE_SEED, nthread=1)
+        res, full = {}, []
+
+        def metric(pred, dm, full=full):                         # A2.4: QLIKE of log residuals, s2 re-estimated per round
+            q = qlike_logres(dm.get_label().astype(float) - pred.astype(float))[0]
+            full.append(q)                                       # full precision: (b) evals_result keeps ~6 digits only
+            return "qlike", q
+
+        bst = xgb.train(p, dtr, num_boost_round=cap, evals=[(dva, "val")], custom_metric=metric, evals_result=res,
+                        verbose_eval=False)
+        curve = np.array(full, dtype=float)
+        if len(curve) != cap or not np.allclose(curve, np.array(res["val"]["qlike"], dtype=float), rtol=1e-4):
+            raise ValueError(f"validation curve: {len(curve)} rounds (expected {cap}) or mismatch with evals_result")
+        k = stop_round(curve, patience, cap)
+        tried.append(dict(depth=d, eta=lr, trees=k, val_qlike=float(curve[k - 1]), booster=bst))
+    best = min(range(len(tried)), key=lambda i: (tried[i]["val_qlike"], i))
+    ch = tried[best]
+    r = yva - ch["booster"].predict(dva, iteration_range=(0, ch["trees"])).astype(float)
+    q, s2 = qlike_logres(r)
+    if not np.isclose(q, ch["val_qlike"], rtol=1e-6, atol=1e-9):    # the recorded curve and the re-prediction agree
+        raise ValueError(f"validation QLIKE mismatch {q} vs {ch['val_qlike']}")
+    mu = {str(k): float(rows["y"][rows["m"] == k].mean()) for k in np.unique(rows["m"])}
+    Xall, yall, _ = _demean(rows, mu)
+    p = dict(max_depth=ch["depth"], eta=ch["eta"], seed=TREE_SEED, nthread=1)
+    final = xgb.train(p, xgb.DMatrix(Xall, label=yall), num_boost_round=ch["trees"])
+    return dict(booster=final, depth=ch["depth"], eta=ch["eta"], trees=ch["trees"], s2=s2, means=mu,
+                val_qlike=ch["val_qlike"], val_rows=int(val.sum()), val_scored=int(scored.sum()), left_out=left_out,
+                settings=[{k: v for k, v in t.items() if k != "booster"} for t in tried], xgboost=xgb.__version__)
+
+
+def forecast_T(fit, rows):
+    """§7: F = exp(prediction + market mean + s2 / 2), inputs demeaned by the whole-window market means of the fit."""
+    missing = set(map(str, np.unique(rows["m"]))) - set(fit["means"])
+    if missing:
+        raise ValueError(f"no market mean for {sorted(missing)}")
+    X, _, mu = _demean(rows, fit["means"])
+    pred = fit["booster"].predict(_xgb().DMatrix(X)).astype(float)
+    return np.exp(pred + mu + fit["s2"] / 2.0)
 
 
 def main(argv=None):
