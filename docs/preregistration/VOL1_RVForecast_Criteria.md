@@ -347,3 +347,64 @@ rows scored (A2.3). No bias term is added: a nonzero mean of r is not corrected;
 - (c) With default subsampling (none) the seed is expected to have no effect; fixed anyway.
 
 Counts unchanged: models 4; tree settings 6 (within-model tuning); full-strategy variants 2. Confirmation set untouched.
+
+### Amendment 3 — loss, decision-rule and bootstrap clarifications (A3.1-A3.6), 2026-12-01, before any step-3 code exists and before any model has been run on dev data
+
+Clarifications only: each item fixes a reading that §8, §9 or §10 leaves open. No model, input, grid, loss, decision rule,
+bootstrap size, seed value or control changes; nothing is tuned. Decided in the build chat one item at a time (A3.1-a,
+A3.2-a, A3.3-a, A3.4-a, A3.5-a, A3.6-a; user: as recommended on each), committed before any step-3 code exists. State when
+decided (b): `tools/vol1.py` holds the data layer, B1, B2, H, T, the expanding window, `qlike` and the F-b path (commits
+`475fcf1` .. `42bfefb`), all tested on synthetic data only; no forecast has been computed on any dev market; the RV CSVs have
+not been read by any model code and no RV level has been looked at. Labels (a) / (b) / (c) as above.
+
+**A3.1 (A3.1-a; §8 / §9): the forecast rows.** Every comparison uses one row set per market: all its HAR rows with k >= 1,000
+(forecast targets from its day 1,001, §5). Each of B1, B2, H and T must have a finite F > 0 on every one of those rows; if
+any does not, the run stops with an error naming the market, the model and the date. No row is dropped for one model or
+for all. A unit test plants a NaN forecast and sees the guard fire.
+- (b) By construction every model has a forecast there (B1 from 22 available days, B2 from day 1, H and T from the yearly
+  fits of `expanding`); a missing one is a bug, which must not shrink the test sample silently.
+
+**A3.2 (A3.2-a; §9): "pooled mean QLIKE" for the better benchmark.** The better benchmark is the one of B1, B2 with the lower
+**equal-weight mean over markets of each market's mean QLIKE** over the A3.1 rows: the weighting of D (4 markets on dev, 5 on
+confirmation). An exact tie goes to B1 (first in §4 order). Both values are reported with the result, as information.
+- (b) The spec defines "pooled" for D as the equal-weight mean over markets (§9). A mean over all market-days weights the
+  markets by their number of forecast days and can pick the other benchmark on the same data.
+- (c) Only with the weighting of D does §9's reasoning ("picks the harder comparator; it can only make G1 stricter") hold.
+
+**A3.3 (A3.3-a; §10): the date list of the circular resample.** The bootstrap index is the sorted union of all dates on which
+at least one market has an A3.1 forecast row (N dates). The daily pooled difference series (mean of the available markets'
+differences each date, §10) is defined on exactly these dates. Blocks run along this list; "circular" wraps its last date to
+its first. Dates with no forecast in any market are not in the list.
+- (b) A block of 22 entries spans about 22 FX trading days before BTC's forecasts start and 22 calendar days after (BTC has
+  a forecast every day).
+
+**A3.4 (A3.4-a; §10): a draw in which a market has no resampled forecast date.** Its Dbar_m* is undefined (0 / 0). Such a
+draw counts in the p-value's numerator (as a draw with (D* - D) <= D); their number is recorded with the result. A date drawn
+more than once counts as many times in each Dbar_m* (bootstrap multiplicity).
+- (c, from calendar spans only) BTC's forecasts cover about 30% of the list (start ~mid-2020, A2.3); with ~N / 22 blocks per
+  draw the chance of a draw without a BTC date is negligible. The rule only gives the code a defined answer, and can only
+  raise p. Prediction (c): 0 such draws on dev and in every control.
+
+**A3.5 (A3.5-a; §10): block length.** L = max(22, ceil(b_cb)), b_cb = column `b_cb` of `arch.bootstrap.optimal_block_length`
+on the A3.3 pooled difference series (1-D array in date order). Computed **separately for each comparison** (G1: H vs the
+better benchmark; G2: T vs H; likewise C1, C2) on its own difference series, and recorded with its result. The same rule
+applies inside every control draw (§11).
+- (a) arch documentation (`optimal_block_length`, read 2026-12-01, latest version online): returns a DataFrame with columns
+  `b_sb` (stationary bootstrap) and `b_cb` (circular bootstrap); cites Politis and White (2004) and the correction by Patton,
+  Politis and White (2009). It does not say whether the lengths are integers.
+- (b) Flooring at 22 then rounding up equals rounding up then flooring: the order does not matter.
+- Guards: a non-finite b_cb stops the run; a unit test checks that the installed arch (8.0.0 at §15) returns `b_cb`.
+- Prediction V7 (22-60 days) applies to G1; the same range is predicted (c) for G2.
+
+**A3.6 (A3.6-a; §10): the draws and the random numbers.** Own numpy code, not arch's bootstrap classes (whose rng call order
+is internal to the library). Per comparison: a **fresh** `numpy.random.default_rng(20261130)`; one call
+`starts = rng.integers(0, N, size=(10000, ceil(N / L)))`; draw j uses row j: block i covers list positions
+(starts[j, i] + 0 .. L - 1) mod N, blocks are concatenated in order and the first N positions kept.
+p = (number of draws with (D* - D) <= D, A3.4 draws included) / 10,000 (no +1 correction: §10 "share of draws").
+- (b) Worked example (N = 10, L = 4, starts [8, 2, 5]): positions 8 9 0 1 | 2 3 4 5 | 5 6 7 8 -> kept 8 9 0 1 2 3 4 5 5 6.
+- Fresh seed per comparison: each p-value reproduces on its own, whatever ran before it.
+- The bootstrap seeding inside the controls (2,000 draws, §11) is decided at step 4, not here.
+- Tests: the worked example with a stubbed start array; a planted large difference -> p near 0; a zero-mean difference -> p
+  roughly uniform; the floor 22 seen to bind; same seed -> byte-identical p; an A3.4 draw seen to count in the numerator.
+
+Counts unchanged: models 4; tree settings 6 (within-model tuning); full-strategy variants 2. Confirmation set untouched.
