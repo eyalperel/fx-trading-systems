@@ -270,5 +270,39 @@ class Available(unittest.TestCase):
             V.har_rows(ymd[:22], rv[:22] + 1e-5)             # 22 days: no row possible
 
 
+# ---- B1, B2 (§4); U-check "EWMA recursion by hand" (§11) ------------------------------------------------------------------
+class Benchmarks(unittest.TestCase):
+    def test_ewma_by_hand(self):
+        # rv = 4, 2, 1, 3. Seed F0 = RV0 = 4.
+        #   F1 = 0.94*4 + 0.06*4 = 3.76 + 0.24 = 4
+        #   F2 = 0.94*4 + 0.06*2 = 3.76 + 0.12 = 3.88
+        #   F3 = 0.94*3.88 + 0.06*1 = 3.6472 + 0.06 = 3.7072
+        np.testing.assert_allclose(V.b2_forecast([4.0, 2.0, 1.0, 3.0]), [4.0, 4.0, 3.88, 3.7072], rtol=1e-15)
+
+    def test_ewma_steps_over_dropped_days(self):
+        # same 4 counted values with a dropped sentinel day between 2 and 1: identical forecasts on the available days
+        y, r = V.available([1, 2, 3, 4, 5], [True, True, False, True, True], [4.0, 2.0, 1e6, 1.0, 3.0])
+        np.testing.assert_allclose(V.b2_forecast(r), [4.0, 4.0, 3.88, 3.7072], rtol=1e-15)
+
+    def test_trailing_mean_by_hand(self):
+        rv = np.arange(1.0, 26.0)                            # 1..25
+        f = V.b1_forecast(rv)
+        self.assertTrue(np.all(np.isnan(f[:22])))
+        # k = 22: mean(1..22) = 253 / 22 = 11.5; k = 24: mean(3..24) = (300 - 3) / 22 = 13.5
+        self.assertAlmostEqual(f[22], 11.5, delta=1e-13)
+        self.assertAlmostEqual(f[24], 13.5, delta=1e-13)
+        h = V.har_rows(np.arange(25), rv)                    # B1 = exp(x_m) of the HAR row with the same target
+        np.testing.assert_allclose(f[h["k"]], np.exp(h["x"][:, 2]), rtol=1e-13)
+
+    def test_no_lookahead(self):                             # F[k] must not change when rv[k:] changes
+        rng = np.random.default_rng(1)
+        rv = rng.uniform(1.0, 2.0, 60)
+        k = 40
+        cut = rv.copy()
+        cut[k:] = 1e3
+        for fn in (V.b1_forecast, V.b2_forecast):
+            np.testing.assert_array_equal(fn(rv)[:k + 1], fn(cut)[:k + 1])
+
+
 if __name__ == "__main__":
     unittest.main()

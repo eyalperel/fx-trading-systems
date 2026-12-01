@@ -1,6 +1,6 @@
 """VOL1: next-day 5-minute realized variance forecasting. Criteria docs/preregistration/VOL1_RVForecast_Criteria.md
 (dc6daf1) + Amendment 1 (f67addc). This file holds the DATA LAYER (handoff order 1) and, below it, the MODELS (order 2,
-being built: series + HAR inputs so far); loss, bootstrap and controls are added later (orders 3-4).
+being built: series, HAR inputs, B1, B2 so far); loss, bootstrap and controls are added later (orders 3-4).
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / Amendment 1 item):
@@ -320,6 +320,31 @@ def har_rows(ymd, rv):
     rv_m = sw(rv, W_M)[:n - W_M].mean(axis=1)
     return dict(k=k, t=np.asarray(ymd)[k - 1], t1=np.asarray(ymd)[k], x=np.log(np.column_stack([rv_d, rv_w, rv_m])),
                 y=np.log(rv[k]))
+
+
+# ---- benchmarks B1, B2 (§4) ------------------------------------------------------------------------------------------
+LAMBDA = 0.94                  # §4, E-a: fixed. (a, secondary sources) RiskMetrics daily decay factor (1996 Technical
+                               # Document, page not yet read); (c) set there for squared daily returns, applied to RV here
+
+
+def b1_forecast(rv):
+    """B1 (§4): F for available day k = RV_m = mean(rv[k-22:k]). Array of length n; NaN for k < 22 (no RV_m)."""
+    rv = np.asarray(rv, dtype=float)
+    f = np.full(len(rv), np.nan)
+    f[W_M:] = np.lib.stride_tricks.sliding_window_view(rv, W_M)[:len(rv) - W_M].mean(axis=1)
+    return f
+
+
+def b2_forecast(rv, lam=LAMBDA):
+    """B2 (§4): F(t+1) = lam F(t) + (1 - lam) RV(t) on the AVAILABLE series (9.5: dropped days are not inputs, so the
+    recursion steps over them). Seed: F of the first available day = its own RV (§4), so F[1] = RV[0] too.
+    F[k] uses rv[0..k-1] only. (b) The seed's weight at day k is lam^k: 0.94^1000 = 1.3e-27 at the first forecast."""
+    rv = np.asarray(rv, dtype=float)
+    f = np.empty(len(rv))
+    f[0] = rv[0]
+    for k in range(1, len(rv)):
+        f[k] = lam * f[k - 1] + (1.0 - lam) * rv[k - 1]
+    return f
 
 
 def main(argv=None):
