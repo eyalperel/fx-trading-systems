@@ -548,3 +548,31 @@ and s^2 per refit. Any exception on any path stops the run; no path is skipped o
 
 Counts unchanged: models 4; tree settings 6 (within-model tuning); control draws 1,000; full-strategy variants 2.
 Confirmation set untouched.
+
+### Amendment 8 — the ladder's planted form (A8.1), 2026-12-01, before any step-4 code is committed and before any real RV is read by VOL1 code
+
+Correction of a control (§11: the method of a control may be corrected by dated amendment before the real read). Replaces
+§11's C-G2-ladder slope rule as A7.8 implements it, and A7.3's ladder guard. Unchanged: the arm, the 3 Delta values, 200
+paths each, the threshold c_m (A7.8), the 90% bound, every model, rule, bootstrap and seed. Decided in the build chat
+(A8.1-a; user: as recommended). State when decided (b): Amendment 7 committed (`aaa2f26`); simulator code written in the
+workspace, not committed; its tests run on synthetic numbers only; no calibration run; **no real RV read by any VOL1 code**;
+nothing chosen from data. Labels as above.
+
+**A8.1 (A8.1-a): the shifted kink.** On a ladder path, with c_m the A7.8 threshold:
+ln sigma^2(t+1) = a_m + b_d x_d - Delta (x_d - c_m) 1[x_d <= c_m] + b_w x_w + b_m x_m + e.
+Above c_m the slope of x_d is b_d (the fitted value); at or below c_m it is b_d - Delta. The slope gap is Delta, as §11
+states; the pair is centred on b_d - Delta / 2 instead of b_d. The A7.3 guard for every arm is b_d + b_w + b_m < 1.
+- (b) Why §11's centred form cannot stand, synthetic runs 2026-12-01 (slopes 0.40, 0.35, 0.20; s^2 0.25; 20,000 days):
+  read on raw x_d ("level"), a slope change is a jump of Delta |c_m| in ln sigma^2 at the threshold (Delta 0.20, c_m -11:
+  2.2), and the process depends on the units of RV (Delta 0.20 stationary in raw units, explodes with RV x 1e4); read on
+  x_d - c_m ("kink", centred), the upper regime's slope sum is the fitted sum + Delta / 2 and the process explodes at every
+  rung, Delta 0.10 included (days 4,041 / 330 / 161).
+- (b) Same runs, shifted kink: stationary at slope sums 0.95 and 0.98 for Delta 0.10, 0.20, 0.40; identical in raw and
+  x 1e4 units; continuous at c_m.
+- (c) The fitted slope sum of the dev data is unknown (not looked at); log-HAR slope sums near 1 are common (recalled, not
+  checked), so the centred form risked an arm with no runnable rung. The choice is made before any real RV is read.
+- (c) What the arm now plants: below its training median, variance reverts faster (less persistence); above, the fitted
+  process. V5's prediction is unchanged and is scored on this arm.
+
+Counts unchanged: models 4; tree settings 6 (within-model tuning); control draws 1,000; full-strategy variants 2.
+Confirmation set untouched.
