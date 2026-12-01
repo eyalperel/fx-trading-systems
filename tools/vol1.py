@@ -1,6 +1,6 @@
 """VOL1: next-day 5-minute realized variance forecasting. Criteria docs/preregistration/VOL1_RVForecast_Criteria.md
 (dc6daf1) + Amendment 1 (f67addc). This file holds the DATA LAYER (handoff order 1) and, below it, the MODELS
-(order 2: series, HAR inputs, B1, B2, H, expanding window, QLIKE, T; F-b path to come); loss, bootstrap and controls
+(order 2: series, HAR inputs, B1, B2, H, expanding window, QLIKE, T, F-b confirmation path); loss, bootstrap and controls
 are added later (orders 3-4). Amendment 2 (28fc387): model clarifications A2.1-A2.6.
 Labels: (a) source states, (b) measurable, (c) inference.
 
@@ -235,7 +235,8 @@ def ymd(iv, d):
 
 
 # ---- per-market build + report (A1.5) --------------------------------------------------------------------------------
-def build(market, history, btc_dir):
+def build(market, history, btc_dir, freeze_hash=None):
+    check_market(market, freeze_hash)                   # §12: no confirmation data built before the freeze
     rep = dict(market=market)
     if market == "BTCUSDT":
         ot, c, nf = load_btc(btc_dir)
@@ -559,6 +560,62 @@ def forecast_T(fit, rows):
     X, _, mu = _demean(rows, fit["means"])
     pred = fit["booster"].predict(_xgb().DMatrix(X)).astype(float)
     return np.exp(pred + mu + fit["s2"] / 2.0)
+
+
+# ---- confirmation path, F-b (§12) behind the freeze-hash guard -------------------------------------------------------
+CONFIRMATION = ("GBPUSD", "USDJPY", "USDCHF", "USDCAD", "NZDUSD")   # §12 K-b; data not on disk until the freeze (D-a)
+FREEZE_HASH = None             # §12: set ONLY by the dated freeze amendment (the freeze commit hash); None = not frozen
+
+
+def check_market(market, freeze_hash=None):
+    """§12 code guard: a confirmation market is refused unless a freeze is recorded (FREEZE_HASH) and the caller passes
+    exactly that hash. Dev markets pass unchanged."""
+    if market not in CONFIRMATION:
+        return
+    if FREEZE_HASH is None:
+        raise PermissionError(f"{market} is a confirmation market: no freeze recorded (§12)")
+    if freeze_hash != FREEZE_HASH:
+        raise PermissionError(f"{market} is a confirmation market: freeze hash {freeze_hash!r} != recorded {FREEZE_HASH!r}")
+
+
+def confirm_level(dev_fit, model, rows):
+    """§12 F-b: the dev fit with only each confirmation market's own level replaced, computed from its training rows
+    (targets before the forecast year). H: intercept = mean(y - b.x); T: mean = mean(y). Slopes / trees / s2 unchanged."""
+    lv = {}
+    for m in np.unique(rows["m"]):
+        s = rows["m"] == m
+        lv[str(m)] = float(np.mean(rows["y"][s] - rows["x"][s] @ dev_fit["b"])) if model == "H" else \
+            float(np.mean(rows["y"][s]))
+    if model == "H":
+        return dict(dev_fit, a=lv)
+    if model == "T":
+        return dict(dev_fit, means=lv)
+    raise ValueError(f"model {model!r}: F-b applies to H or T")
+
+
+def confirm_forecasts(dev_fits, series, model, freeze_hash=None, first_k=FIRST_K):
+    """§12 F-b: forecast the confirmation markets in `series` ({market: (ymd, rv)} available days) with the dev run's
+    yearly fits `dev_fits` (expanding()'s list). For each year Y with a forecast target (k >= first_k): dev fit of year Y,
+    level from the market's own rows with t1 < train_cutoff(Y). Returns (table with F, levels per year)."""
+    for m in series:
+        check_market(m, freeze_hash)
+    by_year = {f["year"]: f["fit"] for f in dev_fits}
+    fc_fn = {"H": forecast_H, "T": forecast_T}[model]
+    R = pooled_rows(series)
+    fc = R["k"] >= first_k
+    yr = R["t1"] // 10000
+    F = np.full(len(R["y"]), np.nan)
+    levels = []
+    for Y in np.unique(yr[fc]):
+        if int(Y) not in by_year:
+            raise ValueError(f"no dev fit for {int(Y)}")
+        tr = R["t1"] < train_cutoff(int(Y))
+        cf = confirm_level(by_year[int(Y)], model, {c: v[tr] for c, v in R.items()})
+        sel = fc & (yr == Y)
+        F[sel] = fc_fn(cf, {c: v[sel] for c, v in R.items()})
+        levels.append(dict(year=int(Y), level=cf["a"] if model == "H" else cf["means"]))
+    R.update(F=F, fc=fc)
+    return R, levels
 
 
 def main(argv=None):

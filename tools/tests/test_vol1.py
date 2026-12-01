@@ -595,5 +595,95 @@ class Trees(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(R0["F"][R0["fc"]])))
 
 
+# ---- §12 confirmation path F-b and the freeze-hash guard ----------------------------------------------------------------
+class FakeFreeze:
+    """Context manager: pretend a freeze hash is recorded (tests only); always restores None."""
+    def __init__(self, h):
+        self.h = h
+
+    def __enter__(self):
+        V.FREEZE_HASH = self.h
+
+    def __exit__(self, *a):
+        V.FREEZE_HASH = None
+
+
+class Confirmation(unittest.TestCase):
+    H = "abc1234"
+
+    def dev(self):
+        return V.expanding(Expanding().series(), V.fit_H, V.forecast_H)[1]
+
+    def conf(self, start="2010-01-01", spike=False):
+        rv = sim_log_har(-8.0, np.array([0.40, 0.35, 0.15]), 0.5, 2000, np.random.default_rng(21))
+        if spike:
+            rv = rv.copy()
+            rv[1500] *= 1e3
+        return {"GBPUSD": (ymd_days(start, 2000), rv)}
+
+    def test_no_freeze_recorded(self):                        # changes only with the dated freeze amendment (§12)
+        self.assertIsNone(V.FREEZE_HASH)
+        self.assertEqual(V.CONFIRMATION, ("GBPUSD", "USDJPY", "USDCHF", "USDCAD", "NZDUSD"))
+
+    def test_guard_fires_without_freeze(self):                # planted call, every major, with or without a hash
+        for m in V.CONFIRMATION:
+            for h in (None, self.H):
+                with self.assertRaises(PermissionError):
+                    V.build(m, "no/such/dir", "no/such/dir", freeze_hash=h)   # refused before any file is touched
+        with self.assertRaises(PermissionError):
+            V.confirm_forecasts(self.dev(), self.conf(), "H", freeze_hash=self.H)
+
+    def test_guard_wrong_hash_and_dev_markets(self):
+        with FakeFreeze(self.H):
+            for h in (None, "abc1235", ""):
+                with self.assertRaises(PermissionError):
+                    V.check_market("USDJPY", h)
+            V.check_market("USDJPY", self.H)                  # the recorded hash passes
+        for m in V.MARKETS:
+            V.check_market(m)                                 # dev markets never need a hash
+
+    def test_fb_levels_only(self):
+        dev = self.dev()
+        with FakeFreeze(self.H):
+            R, levels = V.confirm_forecasts(dev, self.conf(), "H", freeze_hash=self.H)
+        self.assertEqual(int(R["k"][R["fc"]].min()), 1000)
+        self.assertEqual([lv["year"] for lv in levels], [2012, 2013, 2014, 2015])
+        fit = {f["year"]: f["fit"] for f in dev}
+        for lv in levels:
+            Y, f = lv["year"], fit[lv["year"]]
+            tr = R["t1"] < Y * 10000 + 101
+            a = sum(R["y"][i] - float(np.dot(R["x"][i], f["b"])) for i in np.nonzero(tr)[0]) / int(tr.sum())
+            self.assertAlmostEqual(lv["level"]["GBPUSD"], a, delta=1e-10)          # own past only
+            sel = R["fc"] & (R["t1"] // 10000 == Y)
+            want = np.exp(a + R["x"][sel] @ f["b"] + f["s2"] / 2)                    # dev slopes and s2, unchanged
+            np.testing.assert_allclose(R["F"][sel], want, rtol=1e-10)
+            self.assertEqual(sorted(f["a"]), ["A", "B"])                             # dev fit not modified
+
+    def test_fb_no_lookahead(self):
+        dev = self.dev()
+        with FakeFreeze(self.H):
+            R0, _ = V.confirm_forecasts(dev, self.conf(), "H", freeze_hash=self.H)
+            R1, _ = V.confirm_forecasts(dev, self.conf(spike=True), "H", freeze_hash=self.H)
+        d = int(R0["t1"][R0["k"] == 1500][0])
+        early = R0["fc"] & (R0["t1"] <= d)
+        np.testing.assert_array_equal(R0["F"][early], R1["F"][early])
+
+    def test_year_without_dev_fit_raises(self):              # conf data running past the dev fits (2012-2016)
+        with FakeFreeze(self.H):
+            with self.assertRaises(ValueError):
+                V.confirm_forecasts(self.dev(), self.conf(start="2012-01-01"), "H", freeze_hash=self.H)
+
+    @unittest.skipUnless(HAVE_XGB, "xgboost not installed")
+    def test_fb_trees_mean_only(self):
+        import functools
+        dev = V.expanding(Expanding().series(), functools.partial(V.fit_T, cap=40, patience=10), V.forecast_T)[1]
+        with FakeFreeze(self.H):
+            R, levels = V.confirm_forecasts(dev, self.conf(), "T", freeze_hash=self.H)
+        for lv in levels:
+            tr = R["t1"] < lv["year"] * 10000 + 101
+            self.assertAlmostEqual(lv["level"]["GBPUSD"], float(R["y"][tr].mean()), delta=1e-12)
+        self.assertTrue(np.all(np.isfinite(R["F"][R["fc"]])))
+
+
 if __name__ == "__main__":
     unittest.main()
