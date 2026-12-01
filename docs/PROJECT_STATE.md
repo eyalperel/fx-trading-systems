@@ -1,6 +1,9 @@
 # Project State — fx-trading-systems
 
-**As of:** 2026-12-01 (**VOL1 data layer PASS** (data run 2, `02ac18b`): daily 5-minute RV on the 4 dev markets, every
+**As of:** 2026-12-01 (**VOL1 step 2, models PASS** (unit tests only, `475fcf1` .. `42bfefb`): B1, B2, H, T, yearly refit,
+QLIKE, F-b confirmation path behind the freeze-hash guard (seen to fire); VOL1 Amendment 2 (`28fc387`, A2.1-A2.6, model
+clarifications); tools 327 OK; no model run on real data; next: VOL1 step 3 (loss, G1 / G2, bootstrap), then step 4
+(controls), then the one real run (`HANDOFF_VOL1.md`); before that: **VOL1 data layer PASS** (data run 2, `02ac18b`): daily 5-minute RV on the 4 dev markets, every
 guard held; VOL1 Amendment 1 (`f67addc`, clarifications Q1-Q4 + 9.6); `r1_data` New York offset table fixed (`9898c08`, AUD/USD
 2002); next: VOL1 step 2, models (`HANDOFF_VOL1.md`); before that: 2026-11-30 **Decision N8: V, volatility forecasting component; VOL1 pre-registered** (`dc6daf1`, branch
 `vol1-rv-forecast`): does HAR-RV beat simple benchmarks at forecasting next-day 5-minute realized variance on the 4 dev
@@ -182,6 +185,12 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   manual, not verified; Q4-a folded day = n x 288 intervals. Guard G0-a: a counted day with RV = 0 stops the build (did not
   fire). (b) Every folded day was dropped by 9.5 (7 of 7); AUD/USD / EUR/JPY print exactly at Sunday 17:00 (575 / 312 records,
   left out). Record `analysis/vol1/VOL1_data_run1_prediction.md` (run 1 FAIL: guard fired on the r1_data defect below).
+  **Models 2026-12-01 (step 2, unit tests only; `475fcf1` .. `42bfefb`):** B1, B2, H, T in `tools/vol1.py`, expanding window
+  with yearly refit, F-b path; no forecast on real data. Amendment 2 (`28fc387`): A2.1 a HAR row needs 22 earlier available
+  days; T-1a inner validation cut by whole target dates; T-2a a market with no inner-training rows is left out of validation
+  scoring (expected: BTC at the 2018 / 2019 refits); T-3a early-stopping QLIKE uses each round's validation-residual variance;
+  T-4a that variance centred, n - 1, no bias term; T-5a seed 20261130, 1 thread, ties to the earliest round / first setting.
+  (b) xgboost's `evals_result` keeps ~6 digits: the stopping curve is recorded at full precision instead (`12ea500`).
 - **Ehlers' 2015 "pink noise"** measurement is brown noise (f⁻²).
 
 ---
@@ -529,6 +538,15 @@ file's first rows exactly.
    "interval outside its segment" = `r1_data` offset table from 2003, fixed `9898c08` + 5 tests; 2 Windows-only `test_prem3`
    errors fixed test-side `9a8f68b`; tools 285 OK); **data run 2 PASS** (`02ac18b`, outputs committed). **Next: step 2, models**
    (B1, B2, H, T, yearly refit, back-transform, F-b path behind the freeze hash; QLIKE / EWMA-by-hand / leakage U-checks).
+   **VOL1 step 2, models (2026-12-01): PASS on unit tests.** Commits 2.1 `475fcf1` (RV series, 9.5 skip, HAR inputs), 2.2
+   `316b004` (B1, B2), 2.3 `feb24b9` (H pooled OLS), 2.4 `be20aa7` (expanding window, leakage seen to fire), Amendment 2
+   `28fc387` (T-1a .. T-5a + A2.1; user: as recommended on each), 2.5 `0c9860b` (QLIKE, tuning pieces), 2.6 `12ea500` (T
+   xgboost; first run 2 errors: the curve-vs-reprediction guard caught xgboost's rounded `evals_result`, fixed before
+   commit), 2.7 `42bfefb` (F-b + freeze-hash guard, seen to fire; guard tests fail with the guard disabled). Tools 327 OK.
+   V1 (U-checks pass first time, 80%): **met, with a note**: every §11 U-check passed on its first run except T's leakage
+   test, which errored on the precision bug above, not on leakage. Decided: no model run on real data before steps 3-4
+   (the first real run is the decisive one). **Next: step 3** (loss per market, better benchmark, G1 / G2 rule, circular
+   block bootstrap with Politis-White floor 22), **then step 4** (controls, §11), then predictions + the one real run.
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template
