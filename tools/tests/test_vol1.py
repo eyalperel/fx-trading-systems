@@ -944,5 +944,149 @@ class Confirmation(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(R["F"][R["fc"]])))
 
 
+# ---- step 4.1: simulator (§11 + Amendment 7, A7.1-A7.4, A7.8) --------------------------------------------------------
+SIM_B = np.array([0.40, 0.35, 0.15])           # synthetic slopes (sum 0.90), not the calibration
+
+
+def sim_par(a=-0.9, s2=0.25, mean_rv=1e-5, c=-11.5, m="EURUSD"):
+    return dict(mean_rv={m: mean_rv}, a={m: a}, b=SIM_B.tolist(), s2=s2, c={m: c})
+
+
+class Sim(unittest.TestCase):
+    def test_calendar_reads_only_ymd_counts(self):          # A7.1 / A7.5: the rv column is never parsed
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "VOL1_RV_X.csv")
+            with open(p, "w", newline="") as f:
+                f.write(",".join(V.COLS) + "\n")
+                f.write("20200101,1,288,288,1,NOT_A_NUMBER,ok,48.0,0\n20200102,1,288,100,0,,ok,24.0,0\n")
+            ymd, counts = V.read_calendar(p)
+        self.assertEqual(ymd.tolist(), [20200101, 20200102])
+        self.assertEqual(counts.tolist(), [True, False])
+
+    def test_calendar_guards_fire(self):                      # dates not increasing; counts not 0 / 1
+        import tempfile
+        for body in ("20200102,1\n20200101,1\n", "20200101,2\n"):
+            with tempfile.TemporaryDirectory() as d:
+                p = os.path.join(d, "c.csv")
+                with open(p, "w", newline="") as f:
+                    f.write("ymd,counts\n" + body)
+                with self.assertRaises(ValueError):
+                    V.read_calendar(p)
+
+    def test_null_moments(self):                              # A7.2: E RV = sigma2, var RV = 2 sigma2^2 / 288
+        n, s2 = 40_000, 2e-5
+        rv = V.simulate_market(np.random.default_rng(1), np.ones(n, bool), s2)
+        se_mean = s2 * math.sqrt(2 / 288 / n)
+        self.assertLess(abs(rv.mean() - s2), 4 * se_mean)
+        self.assertAlmostEqual(rv.var() / (2 * s2 ** 2 / 288), 1.0, delta=0.05)
+
+    def test_null_by_hand(self):                              # RV of a row = sum of its 288 squared returns
+        rv = V.simulate_market(np.random.default_rng(7), np.ones(3, bool), 4e-6)
+        z = np.random.default_rng(7).standard_normal((3, 288))
+        r = z * math.sqrt(4e-6 / 288)                         # returns with variance sigma2 / 288
+        np.testing.assert_allclose(rv, (r ** 2).sum(axis=1), rtol=1e-12)
+
+    def test_block_draw_equals_row_order(self):               # A7.7: one (n, 289) block = per row e, then 288 returns
+        a = np.random.default_rng(3).standard_normal((5, 289))
+        g = np.random.default_rng(3)
+        b = np.vstack([np.r_[g.standard_normal(1), g.standard_normal(288)] for _ in range(5)])
+        np.testing.assert_array_equal(a, b)
+
+    def test_dropped_rows_simulated_then_removed(self):      # A7.1: a counts = 0 row consumes its draws, then is dropped
+        n = 60
+        full = V.simulate_market(np.random.default_rng(5), np.ones(n, bool), 1e-5)
+        cnt = np.ones(n, bool)
+        cnt[[10, 40]] = False
+        ymd = np.arange(20200101, 20200101 + n, dtype=np.int64)
+        out = V.simulate_path(np.random.default_rng(5), {"EURUSD": (ymd, cnt)}, sim_par(), "null")["EURUSD"]
+        np.testing.assert_array_equal(out[0], ymd[cnt])
+        np.testing.assert_array_equal(out[1], full[cnt])     # same draws per row: the dropped rows were simulated
+
+    def test_start_rows_at_mean(self):                        # A7.3: rows before 22 available rows: sigma2 = mean_rv
+        n, mrv = 80, 3e-6
+        cnt = np.ones(n, bool)
+        cnt[5] = False                                        # one dropped row: the start then spans 23 rows
+        rv = V.simulate_market(np.random.default_rng(9), cnt, mrv, dict(a=-1.0, b=SIM_B, s2=0.2))
+        z = np.random.default_rng(9).standard_normal((n, 289))
+        chi = (z[:, 1:] ** 2).sum(axis=1) / 288
+        np.testing.assert_allclose(rv[:23], mrv * chi[:23], rtol=1e-12)
+        self.assertFalse(np.allclose(rv[23], mrv * chi[23]))  # the 23rd row has 22 available rows before it
+
+    def test_recursion_by_hand(self):                         # A7.3: one recursion step from the available rows only
+        n, mrv, a, s2 = 40, 2e-6, -1.2, 0.3
+        cnt = np.ones(n, bool)
+        cnt[30] = False
+        rv = V.simulate_market(np.random.default_rng(11), cnt, mrv, dict(a=a, b=SIM_B, s2=s2))
+        z = np.random.default_rng(11).standard_normal((n, 289))
+        av = rv[:31][cnt[:31]]                                # available rows before row 31 (row 30 dropped)
+        x = np.log([av[-1], av[-5:].mean(), av[-22:].mean()])
+        sig2 = math.exp(a + SIM_B @ x + math.sqrt(s2) * z[31, 0])
+        self.assertAlmostEqual(rv[31] / (sig2 * (z[31, 1:] ** 2).sum() / 288), 1.0, delta=1e-12)
+
+    def test_har_recovered_by_ols(self):                      # A7.3: the planted process has the tested model's form
+        n, a, s2 = 30_000, -1.1, 0.25
+        mrv = math.exp(a / (1 - SIM_B.sum()))
+        rv = V.simulate_market(np.random.default_rng(13), np.ones(n, bool), mrv, dict(a=a, b=SIM_B, s2=s2))
+        h = V.har_rows(np.arange(n), rv)
+        f = V.har_fit(h["x"][500:], h["y"][500:], np.full(n - 22 - 500, "M"))
+        for j in range(3):
+            self.assertLess(abs(f["b"][j] - SIM_B[j]), 4 * f["se_b"][j])
+        self.assertAlmostEqual(f["s2"], s2 + 2 / 288, delta=0.015)  # A7.2 noise adds about 2 / 288 (b)
+
+    def test_stationarity_guard_fires(self):                  # A7.3 + A8.1 guard: b_d + b_w + b_m < 1, every arm
+        for d, c in ((0.0, None), (0.4, -11.0)):
+            with self.assertRaises(ValueError):
+                V.simulate_market(np.random.default_rng(0), np.ones(30, bool), 1e-5,
+                                  dict(a=0, b=[0.5, 0.3, 0.2], s2=0.1), delta=d, c=c)
+        V.check_stationary([0.45, 0.35, 0.15])               # 0.95 passes
+        rv = V.simulate_market(np.random.default_rng(0), np.ones(3000, bool), math.exp(-11.0),
+                               dict(a=-11.0 * 0.02, b=[0.45, 0.38, 0.15], s2=0.25), delta=0.4, c=-11.0)
+        self.assertTrue(np.all(np.isfinite(np.log(rv))))      # A8.1: sum 0.98, Delta 0.40 stays finite
+
+    def test_ladder_slope_split(self):                        # A8.1: slope b_d above c, b_d - Delta at or below
+        n, a, s2, delta = 30_000, -1.1, 0.25, 0.20
+        mu = a / (1 - SIM_B.sum())
+        rv = V.simulate_market(np.random.default_rng(17), np.ones(n, bool), math.exp(mu), dict(a=a, b=SIM_B, s2=s2),
+                               delta=delta, c=mu)
+        h = V.har_rows(np.arange(n), rv)
+        x, y = h["x"][500:], h["y"][500:]
+        low = (x[:, 0] - mu) * (x[:, 0] <= mu)
+        X = np.column_stack([np.ones(len(y)), x, low])
+        coef, *_ = np.linalg.lstsq(X, y, rcond=None)
+        e = y - X @ coef
+        se = math.sqrt(e @ e / (len(y) - 5) * np.linalg.inv(X.T @ X)[4, 4])
+        self.assertLess(abs(coef[4] + delta), 4 * se)        # planted term = -Delta (x_d - c) below c
+        self.assertLess(abs(coef[1] - SIM_B[0]), 4 * math.sqrt(e @ e / (len(y) - 5) * np.linalg.inv(X.T @ X)[1, 1]))
+        self.assertLess(coef[4], -4 * se)                     # and distinguishable from 0 on this long path
+
+    def test_ladder_needs_threshold_and_arm(self):
+        with self.assertRaises(ValueError):
+            V.simulate_market(np.random.default_rng(0), np.ones(30, bool), 1e-5, dict(a=0, b=SIM_B, s2=0.1), delta=0.1)
+        cal = {"EURUSD": (np.arange(30, dtype=np.int64), np.ones(30, bool))}
+        for arm, d in (("ladder", 0.0), ("har", 0.1), ("bogus", 0.0)):
+            with self.assertRaises(ValueError):
+                V.simulate_path(np.random.default_rng(0), cal, sim_par(), arm, d)
+
+    def test_markets_sorted_and_independent(self):            # A7.4 / A7.7: markets in sorted order, own draws each
+        p = dict(mean_rv={"AUDUSD": 1e-5, "EURUSD": 2e-5}, a={"AUDUSD": -1.0, "EURUSD": -1.2}, b=SIM_B.tolist(), s2=0.2,
+                 c={"AUDUSD": -11.0, "EURUSD": -11.0})
+        cal = {m: (np.arange(50, dtype=np.int64), np.ones(50, bool)) for m in ("EURUSD", "AUDUSD")}
+        out = V.simulate_path(np.random.default_rng(21), cal, p, "har")
+        g = np.random.default_rng(21)
+        aud = V.simulate_market(g, cal["AUDUSD"][1], 1e-5, dict(a=-1.0, b=SIM_B, s2=0.2))
+        eur = V.simulate_market(g, cal["EURUSD"][1], 2e-5, dict(a=-1.2, b=SIM_B, s2=0.2))
+        np.testing.assert_array_equal(out["AUDUSD"][1], aud)
+        np.testing.assert_array_equal(out["EURUSD"][1], eur)
+        out2 = V.simulate_path(np.random.default_rng(21), dict(reversed(list(cal.items()))), p, "har")
+        np.testing.assert_array_equal(out2["EURUSD"][1], eur) # dict order does not matter
+
+    def test_reproducible(self):                              # same seed -> byte-identical path
+        cal = {"EURUSD": (np.arange(100, dtype=np.int64), np.ones(100, bool))}
+        a = V.simulate_path(np.random.default_rng(V.SIM_SEED), cal, sim_par(), "ladder", 0.4)["EURUSD"][1]
+        b = V.simulate_path(np.random.default_rng(V.SIM_SEED), cal, sim_par(), "ladder", 0.4)["EURUSD"][1]
+        self.assertEqual(a.tobytes(), b.tobytes())
+
+
 if __name__ == "__main__":
     unittest.main()

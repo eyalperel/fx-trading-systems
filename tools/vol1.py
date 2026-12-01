@@ -3,6 +3,7 @@
 (order 2: series, HAR inputs, B1, B2, H, expanding window, QLIKE, T, F-b confirmation path); loss, bootstrap and controls
 are added later (orders 3-4). Amendment 2 (28fc387): model clarifications A2.1-A2.6. Step 3 (loss,
 §9 rule, §10 bootstrap) follows Amendment 3 (26c4fb5, A3.1-A3.6) and Amendment 4 (d54f3fd, A4.1).
+Step 4 (controls, §11) follows Amendment 7 (aaa2f26, A7.1-A7.9) and Amendment 8 (A8.1, the ladder's form).
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / Amendment 1 item):
@@ -795,6 +796,99 @@ def confirm_forecasts(dev_fits, series, model, freeze_hash=None, first_k=FIRST_K
         levels.append(dict(year=int(Y), level=cf["a"] if model == "H" else cf["means"]))
     R.update(F=F, fc=fc)
     return R, levels
+
+
+# ==== CONTROLS (handoff step 4; criteria §11 + Amendment 7, aaa2f26) ==================================================
+# ---- step 4.1: simulator on the real calendars (A7.1-A7.4, A7.8, A8.1) ----------------------------------------------------
+SIM_SEED = 20261201            # §11: default_rng(20261201), consumed in the A7.7 order (arms, paths, markets, rows)
+ARMS = ("null", "har", "ladder")   # A7.6: C-G1-null; log-HAR shared by C-G1-power and C-G2-null; C-G2-ladder (per Delta)
+DELTAS = (0.10, 0.20, 0.40)    # §11 C-G2-ladder; a judgement relative to typical daily slopes, not sourced (§11)
+
+
+def read_calendar(path):
+    """A7.1: a VOL1_RV_<market>.csv (data run 2) -> (ymd int64, counts bool), every row in file order. Reads ONLY the
+    ymd and counts columns; the rv column is never parsed here (A7.5: real RV is read only by the calibration)."""
+    with open(path, newline="") as f:
+        r = csv.reader(f)
+        head = next(r)
+        iy, ic = head.index("ymd"), head.index("counts")
+        rows = [(x[iy], x[ic]) for x in r]
+    ymd = np.array([int(a) for a, _ in rows], dtype=np.int64)
+    if not set(c for _, c in rows) <= {"0", "1"}:
+        raise ValueError(f"{path}: counts column not 0 / 1")
+    check_increasing(ymd, "calendar dates")
+    return ymd, np.array([c == "1" for _, c in rows], dtype=bool)
+
+
+def check_stationary(b):
+    """A7.3 + A8.1 guard, every arm: the planted log-HAR process needs b_d + b_w + b_m < 1 (under the A8.1 ladder the
+    upper regime is the fitted process and the lower one has the smaller slope b_d - Delta). Raises otherwise."""
+    s = float(b[0] + b[1] + b[2])
+    if not s < 1.0:
+        raise ValueError(f"planted log-HAR not stationary: slope sum {s:.4f} >= 1")
+
+
+def simulate_market(rng, counts, mean_rv, har=None, delta=0.0, c=None):
+    """One market, one path: RV for EVERY calendar row (A7.1: counts = 0 rows included; available() drops them later).
+    A7.2: a row with planted variance sigma2 gets 288 independent N(0, sigma2 / 288) returns; RV = sum of squares,
+    computed as sigma2 x (sum of 288 squared standard normals) / 288.
+    har=None: C-G1-null, sigma2 = mean_rv on every row; draws one (n, 288) block = rows in order, 288 returns each.
+    har=dict(a, b, s2): A7.3 log-HAR, draws one (n, 289) block = rows in order, [e, 288 returns] each (A7.7 order).
+    A row with >= W_M available rows before it: ln sigma2 = a + b_d' x_d + b_w x_w + b_m x_m + e, e = sqrt(s2) z,
+    x from the AVAILABLE simulated RV before it, as har_rows defines them; otherwise sigma2 = mean_rv (A7.3 start; its e
+    is drawn and unused). Ladder, A8.1 shifted kink (replaces A7.8's b_d +- delta / 2): the term b_d x_d becomes
+    b_d x_d - delta (x_d - c) when x_d <= c (slope b_d above c, b_d - delta at or below; c = A7.8 threshold).
+    Returns rv (n,)."""
+    counts = np.asarray(counts, dtype=bool)
+    n = len(counts)
+    if not (np.isfinite(mean_rv) and mean_rv > 0):
+        raise ValueError(f"mean_rv = {mean_rv}")
+    if har is None:
+        z = rng.standard_normal((n, N_INT))
+        return mean_rv * np.einsum("ij,ij->i", z, z) / N_INT
+    b = np.asarray(har["b"], dtype=float)
+    check_stationary(b)
+    if delta != 0.0 and c is None:
+        raise ValueError("ladder needs the threshold c (A7.8)")
+    z = rng.standard_normal((n, 1 + N_INT))
+    e = np.sqrt(har["s2"]) * z[:, 0]
+    chi = np.einsum("ij,ij->i", z[:, 1:], z[:, 1:]) / N_INT
+    rv = np.empty(n)
+    av = np.empty(n)                           # available simulated RV, in order
+    na = 0
+    for i in range(n):
+        if na >= W_M:
+            xd = np.log(av[na - 1])
+            xw = np.log(av[na - W_W:na].mean())
+            xm = np.log(av[na - W_M:na].mean())
+            kink = delta * (xd - c) if (delta != 0.0 and xd <= c) else 0.0
+            s2 = np.exp(har["a"] + b[0] * xd - kink + b[1] * xw + b[2] * xm + e[i])
+        else:
+            s2 = mean_rv
+        rv[i] = s2 * chi[i]
+        if counts[i]:
+            av[na] = rv[i]
+            na += 1
+    return rv
+
+
+def simulate_path(rng, calendars, params, arm, delta=0.0):
+    """One control path, all markets (A7.4: independent shocks; markets in sorted order, A7.7). calendars:
+    {market: (ymd, counts)} from read_calendar; params: the A7.5 calibration {"mean_rv": {m}, "a": {m}, "b": [3],
+    "s2", "c": {m}}. arm: "null" | "har" | "ladder" (delta from DELTAS). Each market's rows pass through the unchanged
+    available() with the real counts flag (A7.1). Returns {market: (ymd, rv)} AVAILABLE series, ready for expanding()."""
+    if arm not in ARMS:
+        raise ValueError(f"arm {arm!r}")
+    if (arm == "ladder") != (delta != 0.0):
+        raise ValueError(f"arm {arm!r} with delta {delta}")
+    out = {}
+    for m in sorted(calendars):
+        ymd, counts = calendars[m]
+        har = None if arm == "null" else dict(a=params["a"][m], b=params["b"], s2=params["s2"])
+        c = params["c"][m] if arm == "ladder" else None
+        rv = simulate_market(rng, counts, params["mean_rv"][m], har, delta, c)
+        out[m] = available(ymd, counts, rv)
+    return out
 
 
 def main(argv=None):
