@@ -423,3 +423,18 @@ on the pooled value.** Reported alongside as information only: mean(RV / F) per 
 - (c) RV's right skew would make the daily-ratio reading systematically high on real data.
 
 Counts unchanged: models 4; tree settings 6 (within-model tuning); full-strategy variants 2. Confirmation set untouched.
+
+### Amendment 5 — the % QLIKE improvement (A5.1), 2026-12-01, before any §9 code exists and before any model has been run on dev data
+
+Clarification only: fixes a reading that §9 (R-a) and V10 leave open. No model, loss, decision rule, bootstrap or control
+changes; nothing is tuned; the quantity is information and the scoring of V10, not a pass condition. Decided in the build
+chat (A5.1-a; user: as recommended). State when decided (b): step 3.1 committed (`ed265e9`: A3.1 rows, daily QLIKE, A4.1);
+no §9 or §10 code exists; no forecast computed on any dev market. Labels as above.
+
+**A5.1 (A5.1-a; §9 R-a / V10): "% QLIKE improvement".** For a comparison A vs B: 100 x D / Bbar, D as §9 and Bbar = the
+equal-weight mean over markets of B's mean QLIKE over the A3.1 rows (the weighting of A3.2). Negative = A better. Reported
+for G1, G2 (and C1, C2); **V10's "within +-2%" is scored on it.** Never a pass condition (R-a).
+- (b) Worked example: B 0.20, 0.40 and A 0.18, 0.39 on two markets: D = -0.015, Bbar = 0.30, -5.00%; the mean of the
+  per-market percentages would be (-10% - 2.5%) / 2 = -6.25%.
+
+Counts unchanged: models 4; tree settings 6 (within-model tuning); full-strategy variants 2. Confirmation set untouched.
