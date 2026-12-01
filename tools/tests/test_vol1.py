@@ -428,5 +428,74 @@ class Expanding(unittest.TestCase):
         self.assertFalse(np.array_equal(R0["F"][early], R1["F"][early]))
 
 
+# ---- §8 QLIKE (U-check "QLIKE by hand", §11); A2.2-A2.5 tuning pieces ----------------------------------------------------
+class Qlike(unittest.TestCase):
+    def test_by_hand(self):
+        # RV 2, F 1: 2 - ln 2 - 1 = 1 - 0.693147 = 0.306853;  RV 1, F 2: 0.5 - ln 0.5 - 1 = 0.5 + 0.693147 - 1 = 0.193147
+        # RV = F: 1 - 0 - 1 = 0
+        np.testing.assert_allclose(V.qlike([2.0, 1.0, 3.0], [1.0, 2.0, 3.0]), [0.306853, 0.193147, 0.0], atol=1e-6)
+        self.assertEqual(float(V.qlike([3.0], [3.0])[0]), 0.0)
+        # under-forecast costs more than over-forecast by the same factor (0.307 vs 0.193): the asymmetry in T-3
+
+    def test_positive_off_target_and_scale_free(self):
+        rng = np.random.default_rng(3)
+        rv = rng.uniform(1e-6, 1e-3, 200)
+        f = rv * rng.uniform(0.2, 5.0, 200)
+        f[:20] = rv[:20]                                     # 20 exact forecasts
+        q = V.qlike(rv, f)
+        np.testing.assert_array_equal(q[:20], 0.0)           # = 0 at F = RV
+        self.assertTrue(np.all(q[20:] > 0))                  # > 0 otherwise
+        np.testing.assert_allclose(V.qlike(rv * 1e4, f * 1e4), q, rtol=1e-12)   # depends only on RV/F (§8)
+
+    def test_logres_by_hand(self):
+        # r = 0.1, -0.1, 0.3: mean 0.1; deviations 0, -0.2, 0.2; var (n - 1) = 0.08 / 2 = 0.04; s2/2 = 0.02
+        # z = r - 0.02 = 0.08, -0.12, 0.28;  e^z - z - 1 = 0.0032871, 0.0069204, 0.0431302;  mean = 0.0177792
+        q, s2 = V.qlike_logres([0.1, -0.1, 0.3])
+        self.assertAlmostEqual(s2, 0.04, delta=1e-15)
+        self.assertAlmostEqual(q, 0.0177792, delta=1e-7)
+
+    def test_logres_equals_level_qlike(self):            # A2.4 algebra: the market mean cancels
+        rng = np.random.default_rng(4)
+        mu = np.where(rng.uniform(size=300) < 0.5, -9.0, -7.0)
+        pred = rng.normal(0, 0.3, 300)
+        y = pred + rng.normal(0.05, 0.5, 300)                # biased residuals on purpose: A2.5 does not correct them
+        q, s2 = V.qlike_logres(y - pred)
+        level = V.qlike(np.exp(y + mu), np.exp(pred + mu + s2 / 2)).mean()
+        self.assertAlmostEqual(q, float(level), delta=1e-12)
+
+
+class InnerSplit(unittest.TestCase):
+    def test_cut_on_a_date_boundary_18pct(self):
+        # n = 11: ceil(8.8) = 9; sorted t1[9] = 3 -> validation = t1 >= 3 = 3 rows (floor(2.2) = 2 from position 9 on,
+        # plus position 8, which also has date 3)
+        t1 = [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3]
+        np.testing.assert_array_equal(V.inner_split(t1), [False] * 8 + [True] * 3)
+
+    def test_date_never_split_and_order_free(self):
+        # 4 dates x 3 markets, n = 12: ceil(9.6) = 10; sorted t1[10] = 4 -> validation = the 3 rows of date 4
+        # (floor(2.4) = 2 rows from position 10 on, plus position 9 with the same date). Rows given market-major, as
+        # pooled_rows stacks them, not date-sorted.
+        t1 = np.array([1, 2, 3, 4] * 3)
+        val = V.inner_split(t1)
+        np.testing.assert_array_equal(np.sort(t1[val]), [4, 4, 4])
+        self.assertFalse(set(t1[val]) & set(t1[~val]))       # no date on both sides
+
+    def test_exact_20pct(self):                              # n = 10, ceil(8) = 8 -> t1[8] = 5 -> 2 rows
+        self.assertEqual(int(V.inner_split([1, 1, 2, 2, 3, 3, 4, 4, 5, 5]).sum()), 2)
+
+    def test_too_few_rows_raises(self):
+        with self.assertRaises(ValueError):
+            V.inner_split([1])
+
+    def test_market_without_inner_rows_left_out(self):       # A2.3: market C appears only in validation
+        y = np.array([1.0, 3.0, 10.0, 20.0, 2.0, 30.0, 7.0, 8.0])
+        m = np.array(["A", "A", "B", "B", "A", "B", "C", "C"])
+        val = np.array([False, False, False, False, True, True, True, True])
+        means, scored, left = V.inner_means(y, m, val)
+        self.assertEqual(means, {"A": 2.0, "B": 15.0})        # (1 + 3) / 2; (10 + 20) / 2 -- inner rows only
+        np.testing.assert_array_equal(scored, [False] * 4 + [True, True, False, False])
+        self.assertEqual(left, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

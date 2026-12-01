@@ -1,6 +1,6 @@
 """VOL1: next-day 5-minute realized variance forecasting. Criteria docs/preregistration/VOL1_RVForecast_Criteria.md
 (dc6daf1) + Amendment 1 (f67addc). This file holds the DATA LAYER (handoff order 1) and, below it, the MODELS (order 2,
-being built: series, HAR inputs, B1, B2, H, expanding window so far); loss, bootstrap and controls are added later (orders 3-4).
+being built: series, HAR inputs, B1, B2, H, expanding window, QLIKE, tree tuning pieces so far); loss, bootstrap and controls are added later (orders 3-4).
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / Amendment 1 item):
@@ -429,6 +429,44 @@ def fit_H(rows):
 
 def forecast_H(fit, rows):
     return har_forecast(fit, rows["x"], rows["m"])
+
+
+# ---- loss (§8) and the trees' tuning pieces (§7 + Amendment 2) ------------------------------------------------------
+def qlike(rv, f):
+    """§8: QLIKE = RV/F - ln(RV/F) - 1 per day; >= 0, = 0 iff F = RV; depends only on RV/F."""
+    q = np.asarray(rv, dtype=float) / np.asarray(f, dtype=float)
+    return q - np.log(q) - 1.0
+
+
+def qlike_logres(r):
+    """A2.4 + A2.5: validation QLIKE of log residuals r = y - prediction (demeaned log units) with s2 = var(r, ddof=1)
+    (centred, n - 1). (b) RV/F = exp(r - s2/2), the market mean cancels. Returns (mean QLIKE, s2)."""
+    r = np.asarray(r, dtype=float)
+    s2 = float(np.var(r, ddof=1))
+    z = r - s2 / 2.0
+    return float(np.mean(np.exp(z) - z - 1.0)), s2
+
+
+def inner_split(t1, share=0.8):
+    """A2.2 (T-1a): validation mask. Sort by target date t1; cut date = t1 of the row at 0-based position ceil(0.8 n);
+    every row with t1 >= cut date is validation (a date is never split)."""
+    t1 = np.asarray(t1)
+    n = len(t1)
+    pos = int(np.ceil(share * n))
+    if not 0 < pos < n:
+        raise ValueError(f"{n} rows: no inner split")
+    cut = np.sort(t1, kind="stable")[pos]
+    return t1 >= cut
+
+
+def inner_means(y, m, val):
+    """§7 "for tuning, the per-market means are computed on the inner training part only" + A2.3 (T-2a): returns
+    (means {market: mean y over its inner-training rows}, scored mask = validation rows of markets that have a mean,
+    left_out = number of validation rows of markets without one)."""
+    y, m, val = np.asarray(y, dtype=float), np.asarray(m), np.asarray(val, dtype=bool)
+    means = {str(k): float(y[~val & (m == k)].mean()) for k in np.unique(m[~val])}
+    has = np.array([str(k) in means for k in m])
+    return means, val & has, int(np.sum(val & ~has))
 
 
 def main(argv=None):
