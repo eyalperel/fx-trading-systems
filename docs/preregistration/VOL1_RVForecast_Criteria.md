@@ -301,3 +301,49 @@ The 50% rule (9.5) applies to n x 288. The day's RV is close-to-close from the l
   follow the same rule, not checked against Zorro.
 - (c) A folded day holds about one to two days of variance: an outlier target about 1.4 times a year per FX market. Not
   removed (no rule change); visible in the report. BTC has no holidays (9.2).
+
+### Amendment 2 — model clarifications (HAR window start, trees T-1..T-5), 2026-12-01, before any tree code exists and before any model has been run on dev data
+
+Clarifications only: each item fixes a reading that §4 or §7 leaves open. No model, input, grid, loss, decision rule,
+bootstrap or control changes; nothing is tuned. Decided in the build chat one item at a time (T-1a, T-2a, T-3a, T-4a, T-5a;
+user: as recommended on each). State when decided (b): `tools/vol1.py` holds the data layer, the HAR inputs, B1, B2, H and the
+expanding window (commits `475fcf1` .. `be20aa7`), all tested on synthetic data only; no forecast has been computed on any
+dev market; the RV CSVs have not been read by any model code and no RV level has been looked at. Labels (a) / (b) / (c) as
+above.
+
+**A2.1 (§4; already implemented in `475fcf1`, recorded here): first HAR row.** RV_m(t) is "the mean of the last 22"
+available RV; with fewer than 22 available days it is undefined, so a target has a HAR row only when at least 22 available
+days precede it. Affects each market's first 22 available days only (training rows; forecasts start at day 1,001, §5). The
+same rows serve B1, H and T. B2's recursion runs from the first available day (§4 seed).
+
+**A2.2 (T-1a; §7): inner validation cut by whole dates.** Training rows are sorted by target date (the date `train_cutoff`
+uses, §5). The cut date is the target date of the row at position ceil(0.8 n) (0-based) in that order; every row with that
+target date or later is validation. A date is never split between inner training and validation. (b) Validation = the
+rows from position ceil(0.8 n) on (floor(0.2 n) rows) plus any earlier rows with the cut date (at most 3, with 4 markets).
+- (b) Same-date RV across markets share shocks; a split date would put part of one shock on each side.
+
+**A2.3 (T-2a; §7): a market with no inner-training rows.** If a market has no row in the inner training part, its
+validation rows are left out of the validation QLIKE (no inner-training mean exists to demean them, and §7 allows no other
+mean for tuning). Its rows still enter the final refit on the whole window, demeaned by its whole-window mean (§7). Any
+market with >= 1 inner-training row uses that mean. The number of left-out validation rows is recorded per refit.
+- (c, from calendar spans only) expected for BTC at the 2018 and 2019 refits, before BTC's own forecasts start (~mid-2020).
+
+**A2.4 (T-3a; §7): s^2 inside early stopping.** At each boosting round, validation QLIKE is computed with s^2 = the
+variance (A2.5) of that round's validation residuals r = y - prediction (demeaned log units). (b) Then RV / F =
+exp(r - s^2/2), the market mean cancels, and QLIKE = mean[exp(r - s^2/2) - (r - s^2/2) - 1]. The s^2 at the stopped round
+of the chosen setting is the trees' s^2 for the year's forecasts (§7). The same rule scores each of the 6 settings.
+- (c) s^2 is estimated on the rows it scores, so validation QLIKE is slightly optimistic, equally for all settings.
+
+**A2.5 (T-4a; §7): "variance of the validation residuals".** Centred, divisor n - 1 (`numpy.var(r, ddof=1)`), n = validation
+rows scored (A2.3). No bias term is added: a nonzero mean of r is not corrected; it shows in the mean F / RV ratio (§6, V11).
+
+**A2.6 (T-5a; §7): seed, determinism, ties.** `xgboost` parameters passed: `max_depth`, `eta`, `seed = 20261130`,
+`nthread = 1`; all others at the defaults of the installed version, which is recorded with every run (3.1.3 at §15).
+- Stopped tree count: the round with the lowest validation QLIKE; an improvement must be strictly lower; ties go to the
+  earliest round; stop after 50 rounds without improvement or at 1,000 trees.
+- Setting: lowest validation QLIKE; ties go to the first setting in grid order (depth 2, 3, 4; within a depth, learning
+  rate 0.03 then 0.1).
+- A unit test fits twice and requires byte-identical forecasts (§7 "byte-reproducible", checked).
+- (c) With default subsampling (none) the seed is expected to have no effect; fixed anyway.
+
+Counts unchanged: models 4; tree settings 6 (within-model tuning); full-strategy variants 2. Confirmation set untouched.
