@@ -68,7 +68,7 @@ def load_m1(history, stem="EURUSD", years=range(2005, 2027), report=None):
     return kept
 
 
-def _ny_offsets(y0=2003, y1=2028):
+def _ny_offsets(y0=1999, y1=2028):  # VOL1 data run 1 (2026-12-01): was y0=2003; AUD/USD files start 2002
     """(UTC OLE instants of offset changes, offset in days after each), from zoneinfo."""
     inst, offs = [], []
     t = dt.datetime(y0, 1, 1, tzinfo=UTC)
@@ -85,10 +85,17 @@ def _ny_offsets(y0=2003, y1=2028):
 
 
 _INST, _OFFS = _ny_offsets()
+_END = dt_to_ole(dt.datetime(2028, 1, 1, tzinfo=UTC))   # the table is valid on [_INST[0], _END)
 
 
 def ny_local(t):
-    """New York local time (OLE days) for UTC OLE stamps t (array)."""
+    """New York local time (OLE days) for UTC OLE stamps t (array).
+    Guard (VOL1 data run 1, 2026-12-01): a stamp outside the offset table raises. Before, a stamp earlier than the
+    table's first instant took index -1, i.e. the LAST offset (EST of Nov 2027), silently: AUD/USD 2002 summer
+    records got UTC-5 instead of UTC-4."""
+    t = np.asarray(t, dtype=float)
+    if t.size and (np.min(t) < _INST[0] or np.max(t) >= _END):
+        raise ValueError("stamp outside the New York offset table (1999-01-01 .. 2027-12-31 UTC)")
     k = np.searchsorted(_INST, t, side="right") - 1
     return t + _OFFS[k]
 
