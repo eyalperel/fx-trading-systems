@@ -438,3 +438,21 @@ for G1, G2 (and C1, C2); **V10's "within +-2%" is scored on it.** Never a pass c
   per-market percentages would be (-10% - 2.5%) / 2 = -6.25%.
 
 Counts unchanged: models 4; tree settings 6 (within-model tuning); full-strategy variants 2. Confirmation set untouched.
+
+### Amendment 6 — correction of A3.5's column name (A6.1), 2026-12-01, before any model has been run on dev data
+
+Correction only: A3.5 names the wrong column label; the rule is unchanged. No model, loss, decision rule, bootstrap or
+control changes; nothing is tuned. Decided in the build chat (A6.1-a; user: as recommended). State when decided (b): step
+3.3 code written but not committed; the suite on the user's machine failed 2 arch tests (below); no forecast computed on
+any dev market. Labels as above.
+
+**A6.1 (A6.1-a; A3.5): the circular-bootstrap column of `optimal_block_length`.** L = max(22, ceil(b)), b = column
+**`circular`** of `arch.bootstrap.optimal_block_length` (arch 8.0.0). Everything else in A3.5 stands. The unit test checks
+that the returned columns are exactly `stationary`, `circular` (in that order), so a rename fails loudly.
+- (b) Installed arch 8.0.0 returns columns `['stationary', 'circular']` (suite run 2026-12-01: `KeyError: 'b_cb'`).
+- (a) The online documentation's "Returns" text names the two lengths b_sb (stationary bootstrap) and b_cb (circular
+  bootstrap), in that order; A3.5 took these descriptive names for the column labels without checking the installed
+  version. (b) Same quantities, same order: `circular` is the length A3.5 means.
+- The column is selected by name, never by position.
+
+Counts unchanged: models 4; tree settings 6 (within-model tuning); full-strategy variants 2. Confirmation set untouched.
