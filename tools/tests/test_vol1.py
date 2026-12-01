@@ -304,5 +304,68 @@ class Benchmarks(unittest.TestCase):
             np.testing.assert_array_equal(fn(rv)[:k + 1], fn(cut)[:k + 1])
 
 
+# ---- H: pooled log-HAR OLS (§6) ----------------------------------------------------------------------------------------------
+def sim_log_har(a, b, sigma, n, rng, burn=500):
+    """Planted log-HAR path: ln RV(k) = a + b . ln(RV_d, RV_w, RV_m)(k) + N(0, sigma^2), inputs from the 22 days before k
+    (the same definitions as har_rows). Starts at the stationary log level a / (1 - sum b)."""
+    lv = np.full(n + burn, a / (1.0 - sum(b)))
+    rv = np.exp(lv)
+    e = rng.normal(0.0, sigma, n + burn)
+    for k in range(22, n + burn):
+        xk = np.log([rv[k - 1], rv[k - 5:k].mean(), rv[k - 22:k].mean()])
+        rv[k] = math.exp(a + float(np.dot(b, xk)) + e[k])
+    return rv[burn:]
+
+
+class HarOLS(unittest.TestCase):
+    def test_hand_case_s2_divisor_and_back_transform(self):
+        # 1 market, 6 rows, design columns orthogonal by construction:
+        #   1 = (1,1,1,1,1,1); x_d = (1,-1,0,0,0,0); x_w = (0,0,1,-1,0,0); x_m = (0,0,0,0,1,-1)
+        # residual e = (1,1,-1,-1,0,0) is orthogonal to all four columns (each sum of e over the +/- pairs is 0, sum e = 0),
+        # so OLS returns the planted a = -1, b = (0.5, 0.3, 0.2) exactly, RSS = 1+1+1+1 = 4, n - p = 6 - 4 = 2, s2 = 2.
+        x = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], dtype=float)
+        e = np.array([1, 1, -1, -1, 0, 0], dtype=float)
+        y = -1.0 + x @ [0.5, 0.3, 0.2] + e
+        f = V.har_fit(x, y, ["M"] * 6)
+        self.assertAlmostEqual(f["a"]["M"], -1.0, delta=1e-12)
+        np.testing.assert_allclose(f["b"], [0.5, 0.3, 0.2], atol=1e-12)
+        self.assertEqual((f["n"], f["p"]), (6, 4))
+        self.assertAlmostEqual(f["s2"], 2.0, delta=1e-12)
+        # forecast at x = 0: exp(-1 + 0 + 2/2) = exp(0) = 1; at x_d = 2: exp(-1 + 1.0 + 1) = e
+        np.testing.assert_allclose(V.har_forecast(f, [[0, 0, 0], [2, 0, 0]], ["M", "M"]), [1.0, math.e], rtol=1e-12)
+
+    def test_recovers_planted_coefficients(self):
+        # U-check (§11): 2 markets, 4,000 days each, planted intercepts -9.0 / -7.5, shared b = (0.40, 0.35, 0.15),
+        # sigma = 0.5. Tolerance 4 standard errors per coefficient (two-sided normal tail 6e-5 each); s2 within 4 se of
+        # sigma^2 with se(s2) ~ sigma^2 sqrt(2 / n).
+        rng = np.random.default_rng(20261201)
+        b = np.array([0.40, 0.35, 0.15])
+        xs, ys, ms = [], [], []
+        for m, a in (("A", -9.0), ("B", -7.5)):
+            rv = sim_log_har(a, b, 0.5, 4000, rng)
+            h = V.har_rows(np.arange(len(rv)), rv)
+            xs.append(h["x"])
+            ys.append(h["y"])
+            ms += [m] * len(h["y"])
+        f = V.har_fit(np.vstack(xs), np.concatenate(ys), ms)
+        self.assertEqual(f["p"], 5)
+        for i in range(3):
+            self.assertLess(abs(f["b"][i] - b[i]), 4 * f["se_b"][i], f"b[{i}] = {f['b'][i]:.4f}")
+        for m, a in (("A", -9.0), ("B", -7.5)):
+            self.assertLess(abs(f["a"][m] - a), 4 * f["se_a"][m], f"a[{m}] = {f['a'][m]:.4f}")
+        self.assertLess(abs(f["s2"] - 0.25), 4 * 0.25 * math.sqrt(2 / f["n"]))
+
+    def test_unknown_market_raises(self):
+        x = np.array([[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], dtype=float)
+        f = V.har_fit(x, np.arange(6.0), ["M"] * 6)
+        with self.assertRaises(ValueError):
+            V.har_forecast(f, [[0, 0, 0]], ["N"])
+
+    def test_rank_deficient_raises(self):                    # x_w identical to x_d: slopes not identified
+        x = np.column_stack([np.arange(8.0), np.arange(8.0), np.arange(8.0) ** 2])
+        with self.assertRaises(ValueError):
+            V.har_fit(x, np.arange(8.0), ["M"] * 8)
+
+
 if __name__ == "__main__":
     unittest.main()

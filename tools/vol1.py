@@ -1,6 +1,6 @@
 """VOL1: next-day 5-minute realized variance forecasting. Criteria docs/preregistration/VOL1_RVForecast_Criteria.md
 (dc6daf1) + Amendment 1 (f67addc). This file holds the DATA LAYER (handoff order 1) and, below it, the MODELS (order 2,
-being built: series, HAR inputs, B1, B2 so far); loss, bootstrap and controls are added later (orders 3-4).
+being built: series, HAR inputs, B1, B2, H fit so far); loss, bootstrap and controls are added later (orders 3-4).
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / Amendment 1 item):
@@ -345,6 +345,39 @@ def b2_forecast(rv, lam=LAMBDA):
     for k in range(1, len(rv)):
         f[k] = lam * f[k - 1] + (1.0 - lam) * rv[k - 1]
     return f
+
+
+# ---- H: HAR in logs, pooled OLS (§5, §6) -----------------------------------------------------------------------------
+def har_fit(x, y, mkt):
+    """§6 pooled OLS: y = a_market + b_d x_d + b_w x_w + b_m x_m + e (one intercept per market, shared slopes, §5 P-b).
+    x: n x 3 (har_rows), y: n, mkt: n market labels. s2 = RSS / (n - p), p = markets + 3 (§6 "divisor n - number of
+    parameters"). Also returns the slopes' standard errors (OLS, homoskedastic), used only by the U-check tolerance."""
+    x, y, mkt = np.asarray(x, dtype=float), np.asarray(y, dtype=float), np.asarray(mkt)
+    names = np.unique(mkt)
+    X = np.column_stack([(mkt == m).astype(float) for m in names] + [x])
+    n, p = X.shape
+    if n <= p:
+        raise ValueError(f"{n} rows for {p} parameters")
+    beta, _, rank, _ = np.linalg.lstsq(X, y, rcond=None)
+    if rank < p:
+        raise ValueError(f"design rank {rank} < {p}")
+    e = y - X @ beta
+    s2 = float(e @ e) / (n - p)
+    cov = s2 * np.linalg.inv(X.T @ X)
+    return dict(a={str(m): float(beta[i]) for i, m in enumerate(names)}, b=beta[len(names):].copy(), s2=s2, n=n, p=p,
+                se_a={str(m): float(np.sqrt(cov[i, i])) for i, m in enumerate(names)},
+                se_b=np.sqrt(np.diag(cov))[len(names):])
+
+
+def har_forecast(fit, x, mkt):
+    """§6: F = exp(a_market + b.x + s2 / 2). (b) exp(fit) alone is the median of a log-normal, below its mean; (c) the
+    s2 / 2 term is exact only for normal log residuals. A market without an intercept in the fit raises."""
+    x, mkt = np.asarray(x, dtype=float), np.asarray(mkt)
+    missing = set(map(str, np.unique(mkt))) - set(fit["a"])
+    if missing:
+        raise ValueError(f"no intercept for {sorted(missing)}")
+    a = np.array([fit["a"][str(m)] for m in mkt])
+    return np.exp(a + x @ fit["b"] + fit["s2"] / 2.0)
 
 
 def main(argv=None):
