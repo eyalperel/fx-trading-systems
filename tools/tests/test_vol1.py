@@ -193,5 +193,82 @@ class FVal(unittest.TestCase):
         self.assertEqual(V.fval_summary(a), {2021: dict(records=3, share_nonzero=2 / 3, median_nonzero=3.0)})
 
 
+# ==== MODELS (step 2) =====================================================================================================
+# ---- 9.5: dropped days are neither targets nor inputs; HAR averages use the last available days --------------------------
+class Available(unittest.TestCase):
+    # 30 calendar days i = 0..29 (ymd 20200101 + i); days 10 and 26 dropped (counts = 0) with a sentinel RV = 1.0 (ln = 0),
+    # far above the counted values 1e-5 * (i + 1); day 17 dropped with RV = 0 (allowed: G0-a guards counted days only).
+    # Available days (27): 0-9, 11-16, 18-25, 27-29 -> positions k: day 24 is k = 22 (first row), day 27 is k = 24.
+    DROP = {10: 1.0, 17: 0.0, 26: 1.0}
+
+    def series(self):
+        ymd = np.arange(20200101, 20200131, dtype=np.int64)
+        rv = np.array([self.DROP.get(i, 1e-5 * (i + 1)) for i in range(30)])
+        counts = np.array([i not in self.DROP for i in range(30)])
+        return ymd, counts, rv
+
+    def test_csv_round_trip(self):                       # load_rv reads the data layer's own format (write_rows)
+        import tempfile
+        ymd, counts, rv = self.series()
+        rows = [dict(ymd=int(d), n_seg=1, n_int=288, priced=288 if c else 10, counts=bool(c), rv=float(r), ref="ok",
+                     ref_age_h=0.0, gap_across=False) for d, c, r in zip(ymd, counts, rv)]
+        with tempfile.TemporaryDirectory() as tmp:
+            V.write_rows(rows, os.path.join(tmp, "x.csv"))
+            got = V.load_rv(os.path.join(tmp, "x.csv"))
+        for a, b in zip(got, (ymd, counts, rv)):
+            np.testing.assert_array_equal(a, b)              # repr(rv) in the CSV: exact round trip
+
+    def test_dropped_days_never_targets_or_inputs(self):
+        ymd, counts, rv = self.series()
+        y, r = V.available(ymd, counts, rv)
+        self.assertEqual(len(r), 27)
+        self.assertNotIn(1.0, r)
+        self.assertNotIn(0.0, r)
+        h = V.har_rows(y, r)
+        dropped = ymd[~counts]
+        self.assertFalse(np.isin(h["t1"], dropped).any())   # no target is a dropped day
+        self.assertFalse(np.isin(h["t"], dropped).any())    # no information date is a dropped day
+        self.assertTrue(np.all(h["y"] < -5) and np.all(h["x"] < -5))   # sentinel ln 1.0 = 0 nowhere in x or y
+        # rows k = 22..26 = target days 24, 25, 27, 28, 29 (26 is not a target); first row: target day 24, info day 23
+        np.testing.assert_array_equal(h["t1"], [20200125, 20200126, 20200128, 20200129, 20200130])
+        self.assertEqual(int(h["t"][0]), 20200124)
+        # row 2: target day 27, the first day after dropped day 26
+        i = 2
+        self.assertEqual(int(h["t"][i]), 20200126)                         # information date = day 25, not 26
+        # RV_d = day 25's RV = 26e-5 (the last available day, not the calendar day before)
+        self.assertAlmostEqual(math.exp(h["x"][i, 0]), 26e-5, delta=1e-17)
+        # RV_w = mean of days 25, 24, 23, 22, 21 = 1e-5 * (26+25+24+23+22) / 5 = 1e-5 * 120 / 5 = 24e-5
+        self.assertAlmostEqual(math.exp(h["x"][i, 1]), 24e-5, delta=1e-17)
+        # RV_m = mean of the 22 available days before day 27 = days 2-9, 11-16, 18-25 (10 and 17 skipped):
+        #   values (i+1): 3..10 sum 52; 12..17 sum 87; 19..26 sum 180; total 319 -> 319e-5 / 22
+        self.assertAlmostEqual(math.exp(h["x"][i, 2]), 319e-5 / 22, delta=1e-17)
+        self.assertAlmostEqual(h["y"][i], math.log(28e-5), delta=1e-12)    # target = day 27's own RV
+
+    def test_hand_rows_match_definition(self):           # every row, against a plain loop over the available series
+        ymd, counts, rv = self.series()
+        y, r = V.available(ymd, counts, rv)
+        h = V.har_rows(y, r)
+        for i, k in enumerate(h["k"]):
+            want = [r[k - 1], sum(r[k - 5:k]) / 5, sum(r[k - 22:k]) / 22]
+            np.testing.assert_allclose(np.exp(h["x"][i]), want, rtol=1e-13)
+            self.assertEqual(h["t1"][i], y[k])
+
+    def test_guards_fire(self):
+        ymd, counts, rv = self.series()
+        bad = rv.copy()
+        bad[3] = 0.0                                         # a COUNTED day with RV = 0
+        with self.assertRaises(ValueError):
+            V.available(ymd, counts, bad)
+        bad[3] = float("nan")
+        with self.assertRaises(ValueError):
+            V.available(ymd, counts, bad)
+        swapped = ymd.copy()
+        swapped[[4, 5]] = swapped[[5, 4]]                    # dates out of order
+        with self.assertRaises(ValueError):
+            V.available(swapped, counts, rv)
+        with self.assertRaises(ValueError):
+            V.har_rows(ymd[:22], rv[:22] + 1e-5)             # 22 days: no row possible
+
+
 if __name__ == "__main__":
     unittest.main()

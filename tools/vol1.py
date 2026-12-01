@@ -1,6 +1,7 @@
 """VOL1: next-day 5-minute realized variance forecasting. Criteria docs/preregistration/VOL1_RVForecast_Criteria.md
-(dc6daf1) + Amendment 1 (f67addc). This file holds the DATA LAYER only (handoff order 1); models, loss, bootstrap and
-controls are added later (orders 2-4). Labels: (a) source states, (b) measurable, (c) inference.
+(dc6daf1) + Amendment 1 (f67addc). This file holds the DATA LAYER (handoff order 1) and, below it, the MODELS (order 2,
+being built: series + HAR inputs so far); loss, bootstrap and controls are added later (orders 3-4).
+Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / Amendment 1 item):
   9.1, A1.2, A1.6  FX day = 17:00 New York -> 17:00 New York via tools/r1_data.py: load_m1 (repeats removed), classify with
@@ -272,6 +273,53 @@ def write_rows(rows, path):
                         "" if r["ref"] == "first_day" else f"{r['ref_age_h']:.4f}", int(r["gap_across"])])
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()
+
+
+# ==== MODELS (handoff step 2; criteria §4-§7) ==========================================================================
+# ---- series and HAR inputs (§4, 9.5) ---------------------------------------------------------------------------------
+W_W, W_M = 5, 22               # §4: RV_w = mean of the last 5 available RV, RV_m = mean of the last 22
+
+
+def load_rv(path):
+    """A VOL1_RV_<market>.csv (data layer output) -> (ymd int64, counts bool, rv float64), every row in file order.
+    Reads only these three columns; dropped days are still in the file (counts = 0)."""
+    with open(path, newline="") as f:
+        r = list(csv.DictReader(f))
+    return (np.array([int(x["ymd"]) for x in r], dtype=np.int64), np.array([x["counts"] == "1" for x in r], dtype=bool),
+            np.array([float(x["rv"]) for x in r]))
+
+
+def available(ymd, counts, rv):
+    """9.5: "Dropped days are neither targets nor inputs" -> keep counted days only; every later step sees this series.
+    Guards: dates strictly increasing; every kept RV > 0 and finite (ln RV is taken in §6, §7, QLIKE; G0-a repeated here
+    so a hand-made or edited CSV cannot bypass it)."""
+    ymd, counts, rv = np.asarray(ymd), np.asarray(counts, dtype=bool), np.asarray(rv, dtype=float)
+    check_increasing(ymd, "RV dates")
+    y, r = ymd[counts], rv[counts]
+    if not np.all(np.isfinite(r) & (r > 0)):
+        raise ValueError("counted day with RV <= 0 or not finite")
+    return y, r
+
+
+def har_rows(ymd, rv):
+    """§4 / §6 on the AVAILABLE series (output of available()). Row for target = available day k uses available days
+    k-22 .. k-1 only ("HAR averages use the last available days", 9.5):
+        RV_d = rv[k-1];  RV_w = mean(rv[k-5:k]);  RV_m = mean(rv[k-22:k]);  x = ln of each (log of the averages, §6)
+        y = ln rv[k]
+    Rows start at k = 22. (c) Reading, not stated in §4: RV_m is "the mean of the last 22", undefined with fewer, so a
+    target with fewer than 22 available days before it has no row (only the first 22 days of each market; forecasts
+    start at day 1,001, §5). Returns dict: k, t (ymd of day k-1 = information date), t1 (ymd of target day k), x, y."""
+    rv = np.asarray(rv, dtype=float)
+    n = len(rv)
+    if n <= W_M:
+        raise ValueError(f"{n} available days: need more than {W_M}")
+    sw = np.lib.stride_tricks.sliding_window_view
+    k = np.arange(W_M, n)
+    rv_d = rv[W_M - 1:n - 1]
+    rv_w = sw(rv, W_W)[W_M - W_W:n - W_W].mean(axis=1)
+    rv_m = sw(rv, W_M)[:n - W_M].mean(axis=1)
+    return dict(k=k, t=np.asarray(ymd)[k - 1], t1=np.asarray(ymd)[k], x=np.log(np.column_stack([rv_d, rv_w, rv_m])),
+                y=np.log(rv[k]))
 
 
 def main(argv=None):
