@@ -456,3 +456,95 @@ that the returned columns are exactly `stationary`, `circular` (in that order), 
 - The column is selected by name, never by position.
 
 Counts unchanged: models 4; tree settings 6 (within-model tuning); full-strategy variants 2. Confirmation set untouched.
+
+### Amendment 7 — control readings (A7.1-A7.9), 2026-12-01, before any step-4 code exists and before any model has been run on dev data
+
+Clarifications only: each item fixes a reading that §11 (or A3.6, which left the control seeding to step 4) leaves open. No
+model, input, grid, loss, decision rule, bootstrap size, arm, Delta value, pass bound or seed value of §10 / §11 changes;
+nothing is tuned. Decided in the build chat (A7.1-a one item at a time; A7.2-A7.9 put to the user together, each with a
+recommendation, at the user's request to move faster; user: as recommended on each), committed before any step-4 code
+exists. State when decided (b): step 3 PASS on unit tests (`4bf3ea2`); `tools/vol1.py` holds the data layer, B1, B2, H, T,
+the expanding window, QLIKE, §9 and §10 (synthetic data only); no forecast has been computed on any dev market; no step-4
+code exists; the `rv` column of the RV CSVs has not been read by any model or control code and no RV level has been looked
+at. Labels (a) / (b) / (c) as above.
+
+**A7.1 (A7.1-a; §11 "real calendars ... dropped days included"): which days are simulated.** Every row of each market's
+real `VOL1_RV_<market>.csv` (data run 2), with its real date, is simulated, including rows with `counts = 0` (9.5-dropped).
+The simulated series then passes through the unchanged `available()` with the real `counts` flag, so dropped rows are
+simulated and then removed exactly as in the real run. Calendar days with no row (weekends, data holes, missing holidays)
+are not simulated. The calendar is read from the `ymd` and `counts` columns only.
+- (b) Dev rows with `counts = 0`: EUR/USD 4, AUD/USD 6, EUR/JPY 3, BTC 1 (data run 2).
+- (c) Simulating only counted days would remove the gaps the pipeline meets on real data; simulating every weekday would
+  add days the real data do not have.
+
+**A7.2 (A7.2-a; §11 "288 simulated 5-minute returns per day"): inside a day.** For a row with planted daily variance
+sigma^2(t): 288 returns drawn independent normal, mean 0, variance sigma^2(t) / 288; RV(t) = sum of their squares. No
+intraday pattern, no microstructure noise, no separate overnight return (the 288 cover the day close-to-close). Folded rows
+(n_seg > 1, A1.6) also get 288 returns.
+- (b) All 7 folded rows on dev have `counts = 0` (data run 2), so they never reach the pipeline.
+- (b) RV(t) = sigma^2(t) x chi^2_288 / 288: coefficient of variation sqrt(2 / 288) = 0.083; variance of ln RV about this
+  noise about 2 / 288 = 0.007.
+
+**A7.3 (A7.3-a; §11 C-G1-power / C-G2-null / C-G2-ladder): the planted log-HAR process.** ln sigma^2(t+1) = a_m + b_d x_d(t)
++ b_w x_w(t) + b_m x_m(t) + e, e independent normal, mean 0, variance s^2; a_m, b, s^2 = the A7.5 pooled fit (the ladder
+changes b_d only, A7.8). x(t) is computed by `har_rows`' definition from the simulated RV of the **available** days up to t
+(9.5, "HAR averages use the last available days"), so the planted truth has the tested model's form. A `counts = 0` row gets
+sigma^2 and an RV from the recursion and is then removed by `available()` (A7.1); it is never an input. Start: each
+market's first 22 rows (before its first HAR row) have sigma^2 = its dev mean RV (A7.5). No adjustment of s^2 for the RV
+noise of A7.2 ((c) small next to a log-HAR residual variance; the fitted s^2 also contains real RV noise).
+- Guard: b_d + b_w + b_m >= 1 (non-stationary) stops the simulator; a unit test plants it and sees the guard fire. Under
+  the ladder the guard uses the larger of b_d +- Delta / 2.
+- C-G1-null (A7.2 with sigma^2(t) = the market's dev mean RV on every row) needs no recursion.
+
+**A7.4 (A7.4-a; §11 silent): across markets.** Each market draws its own independent shocks (returns and e). No
+cross-market correlation is planted: it would be a further quantity calibrated on dev data, which §11 does not define.
+- (c) Limitation, stated in the controls report: the controls do not test how the date bootstrap (§10) handles common
+  shocks across markets.
+
+**A7.5 (A7.5-a; §11 "calibration of a control"): what is computed from real RV, when, and what is looked at.** One script,
+run once, after this amendment and the simulator's tests are committed and before the control runner. It checks each RV
+CSV's sha256 against the data run 2 prefixes (EURUSD `19abca9818af5b6a`, AUDUSD `875548da8c567a47`, EURJPY
+`89c66ae62d633d36`, BTCUSDT `0bdd1ad40467b8fb`; a mismatch stops it), then computes on the `available()` series:
+1. per market, dev mean RV = mean of RV over all its available days (C-G1-null level; A7.3 start);
+2. the pooled HAR fit (`har_fit`, §6: one intercept per market, shared slopes, s^2 with divisor n - p) on all HAR rows of
+   all 4 markets, all dates (§11 "fitted on all dev data");
+3. per market, the A7.8 threshold.
+It writes one JSON (values, CSV hashes, code commit) committed to the repo, and prints only "written" + the JSON's sha256.
+**No value is read by anyone before the controls report**, which publishes them.
+- (c) No rule is left to choose from these values; keeping them unread keeps every later real-run prediction free of
+  them. Any prediction made after they are read is labelled so.
+- (b) This is the first read of real RV levels by any VOL1 code; it is calibration of a control (§11), not tuning of a
+  tested model.
+
+**A7.6 (A7.6-a; §11 "200 draws per arm", Counts "control draws 1,000"): draw structure.** 1,000 simulated paths:
+C-G1-null 200 (G1); log-HAR 200, **shared** by C-G1-power (G1 on each path) and C-G2-null (G2 on the same paths, run whether
+or not G1 passes); C-G2-ladder 200 per Delta x 3 (G2 only).
+- (b) 200 + 200 + 3 x 200 = 1,000, the criteria's Counts line; §11 states C-G2-null uses the "same log-HAR process".
+- (c) HANDOFF_VOL1's "4 x 200" was a slip; the criteria win.
+
+**A7.7 (A7.7-a; §11 seeds, A3.6 "decided at step 4"): random numbers.**
+- Simulation: one `numpy.random.default_rng(20261201)` for all paths, consumed in the fixed order: arms C-G1-null, log-HAR,
+  ladder Delta 0.10, 0.20, 0.40; within an arm, paths 0..199; within a path, markets in sorted order (AUDUSD, BTCUSDT,
+  EURJPY, EURUSD); within a market, rows in date order (for each row: e if the arm has one, then its 288 returns).
+- Bootstrap inside a control: **2,000 draws** (§11), A3.6's procedure with its own generator per comparison and path:
+  `numpy.random.default_rng([20261130, arm, path, comparison])`, arm = 0..4 in the order above, path = 0..199, comparison
+  = 1 (G1), 2 (G2).
+- (c) Reusing a fresh `default_rng(20261130)` on every path would give every path the same block starts, so the
+  bootstrap's own random error would be common to all 200 paths of an arm; independent generators make the pass rate
+  measure the whole procedure. The real run keeps A3.6 unchanged.
+- Test: the same (arm, path, comparison) gives a byte-identical p.
+
+**A7.8 (A7.8-a; §11 C-G2-ladder "x_d above its training median"): the threshold.** Per market, a fixed constant c_m = the
+median of the **real** x_d over the HAR rows of the market's first 1,000 available days (its §5 training window), computed
+in the A7.5 calibration and applied on every row of every ladder path. Planted slope: b_d + Delta / 2 if x_d(t) > c_m,
+b_d - Delta / 2 otherwise (x_d = c_m takes the lower slope); a_m, b_w, b_m, s^2 unchanged.
+- (c) A median taken from the simulated path itself would be circular (the threshold shapes the days it is computed from);
+  the real training median is fixed before any simulation.
+
+**A7.9 (A7.9-a; §11 "pass"): what counts as a pass.** G1 arms: the §9 rule as `gates()` applies it (p < 0.05 and Dbar_m < 0
+on >= 3 of 4 markets; H vs the better benchmark). G2 arms: the same rule for T vs H. Bounds as §11. Recorded per path and
+comparison: p, each Dbar_m, D, L (A3.5 / A6.1), the better benchmark (G1), the A3.4 count, T's chosen setting, tree count
+and s^2 per refit. Any exception on any path stops the run; no path is skipped or replaced.
+
+Counts unchanged: models 4; tree settings 6 (within-model tuning); control draws 1,000; full-strategy variants 2.
+Confirmation set untouched.
