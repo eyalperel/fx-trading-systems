@@ -639,6 +639,108 @@ def decide(p, Dbar):
     return dict(passed=bool(p < ALPHA and agree >= AGREE[n]), p=float(p), agree=agree, need=AGREE[n], markets=n)
 
 
+# ---- step 3.3: §10 circular block bootstrap (A3.3-A3.6) -------------------------------------------------------------
+FLOOR_L = 22                   # §10: block length floored at 22 days (the longest HAR input window)
+BOOT_DRAWS = 10_000            # §10
+BOOT_SEED = 20261130           # §10; A3.6: a fresh default_rng(BOOT_SEED) per comparison
+
+
+def pooled_diff(al, A, B):
+    """A3.3: the bootstrap index = sorted union of every market's A3.1 dates (N dates). Per market: its daily
+    d = QLIKE_A - QLIKE_B placed on that index (sum array, 0 where absent) and a presence array; the daily pooled
+    difference = mean of the available markets' d on each date (§10). Returns (dates, {m: (d_on_index, has)}, pooled)."""
+    dates = np.unique(np.concatenate([a["t1"] for a in al.values()]))
+    parts = {}
+    for m, a in al.items():
+        pos = np.searchsorted(dates, a["t1"])
+        d, has = np.zeros(len(dates)), np.zeros(len(dates), dtype=np.int64)
+        d[pos], has[pos] = a["Q"][A] - a["Q"][B], 1
+        parts[m] = (d, has)
+    tot = sum(p[0] for p in parts.values())
+    cnt = sum(p[1] for p in parts.values())
+    return dates, parts, tot / cnt
+
+
+def block_length(pooled, pw=None):
+    """A3.5 + A6.1: L = max(FLOOR_L, ceil(b)), b = column "circular" (by name, never by position; the docs' "b_cb") of
+    arch.bootstrap.optimal_block_length (8.0.0) on the pooled difference series (1-D, date order; Politis-White with the
+    Patton-Politis-White 2009 correction per the arch docs). pw: optional stand-in for arch in tests (pooled -> b).
+    A non-finite b raises. Returns (L, b)."""
+    if pw is None:
+        from arch.bootstrap import optimal_block_length   # imported here: only step 3 needs arch
+        b = float(optimal_block_length(np.asarray(pooled, dtype=float))["circular"].iloc[0])
+    else:
+        b = float(pw(pooled))
+    if not np.isfinite(b):
+        raise ValueError(f"block length (circular) = {b}")
+    return max(FLOOR_L, int(np.ceil(b))), b
+
+
+def cbb_indices(starts, N, L):
+    """A3.6: draw j = blocks starting at starts[j, i], each covering positions (start + 0 .. L-1) mod N, concatenated
+    in order, first N kept. Reference implementation (memory draws x N); boot_stats computes the same sums by windows."""
+    starts = np.atleast_2d(starts)
+    idx = (starts[:, :, None] + np.arange(L)) % N
+    return idx.reshape(len(starts), -1)[:, :N]
+
+
+def _circ_window(x, w):
+    """Circular window sums: out[s] = x[s] + ... + x[(s + w - 1) mod N] for every start s (w <= N)."""
+    cs = np.concatenate([[0], np.cumsum(np.concatenate([x, x[:w]]))])
+    return cs[w:w + len(x)] - cs[:len(x)]
+
+
+def boot_stats(parts, starts, L):
+    """Dbar_m* for every draw (A3.4 multiplicity: a date drawn twice counts twice) from block window sums: the first
+    nb - 1 blocks are full (length L), the last keeps r = N - (nb - 1) L positions (A3.6 "first N kept").
+    Returns ({m: Dbar_m* per draw, NaN where the market has no resampled date}, empty mask = any market without one)."""
+    N = len(next(iter(parts.values()))[0])
+    nb = starts.shape[1]
+    r = N - (nb - 1) * L
+    if not (L <= N and 0 < r <= L):
+        raise ValueError(f"N = {N}, L = {L}, {nb} blocks: no valid circular resample")
+    out, empty = {}, np.zeros(len(starts), dtype=bool)
+    for m, (d, has) in parts.items():
+        s = _circ_window(d, L)[starts[:, :-1]].sum(axis=1) + _circ_window(d, r)[starts[:, -1]]
+        c = _circ_window(has, L)[starts[:, :-1]].sum(axis=1) + _circ_window(has, r)[starts[:, -1]]
+        empty |= c == 0
+        with np.errstate(invalid="ignore", divide="ignore"):
+            out[m] = np.where(c > 0, s / np.maximum(c, 1), np.nan)
+    return out, empty
+
+
+def bootstrap_p(al, A, B, draws=BOOT_DRAWS, seed=BOOT_SEED, pw=None, starts=None):
+    """§10 + A3.3-A3.6 for A vs B: one-sided p of D < 0 = (draws with (D* - D) <= D, plus A3.4 empty-market draws)
+    / draws. Fresh default_rng(seed); one call rng.integers(0, N, size=(draws, ceil(N / L))). starts: test stand-in."""
+    c = compare(al, A, B)
+    dates, parts, pooled = pooled_diff(al, A, B)
+    N = len(dates)
+    L, b = block_length(pooled, pw)
+    if starts is None:
+        starts = np.random.default_rng(seed).integers(0, N, size=(draws, int(np.ceil(N / L))))
+    starts = np.asarray(starts)
+    dbs, empty = boot_stats(parts, starts, L)
+    with np.errstate(invalid="ignore"):
+        Dstar = np.mean(np.column_stack([dbs[m] for m in sorted(dbs)]), axis=1)
+        hit = empty | (Dstar - c["D"] <= c["D"])
+    return dict(c, p=float(hit.sum()) / len(starts), L=L, b_circular=b, N=N, draws=len(starts), empty=int(empty.sum()),
+                seed=seed, Dstar=Dstar)
+
+
+def gates(al, pw=None, draws=BOOT_DRAWS):
+    """§9 fixed sequence: G1 = H vs the better benchmark (A3.2); G2 = T vs H only if G1 passes (and T is in al).
+    Each comparison: its own block length (A3.5) and a fresh seed (A3.6). Returns {"bench": ..., "G1": ..., "G2": ...}."""
+    name, pooled = better_benchmark(al)
+    out = dict(bench=name, bench_pooled=pooled)
+    g1 = bootstrap_p(al, "H", name, draws=draws, pw=pw)
+    out["G1"] = dict(g1, **decide(g1["p"], g1["Dbar"]))
+    out["G2"] = None
+    if out["G1"]["passed"] and "T" in next(iter(al.values()))["Q"]:
+        g2 = bootstrap_p(al, "T", "H", draws=draws, pw=pw)
+        out["G2"] = dict(g2, **decide(g2["p"], g2["Dbar"]))
+    return out
+
+
 # ---- confirmation path, F-b (§12) behind the freeze-hash guard -------------------------------------------------------
 CONFIRMATION = ("GBPUSD", "USDJPY", "USDCHF", "USDCAD", "NZDUSD")   # §12 K-b; data not on disk until the freeze (D-a)
 FREEZE_HASH = None             # §12: set ONLY by the dated freeze amendment (the freeze commit hash); None = not frozen

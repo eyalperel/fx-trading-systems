@@ -547,6 +547,146 @@ class Rule9(unittest.TestCase):
             V.decide(0.001, {"a": -1.0, "b": -1.0, "c": -1.0})                    # 3 markets: no stated rule
 
 
+# ---- step 3.3: §10 bootstrap (A3.3-A3.6) -------------------------------------------------------------------------------
+try:
+    import arch  # noqa: F401
+    HAVE_ARCH = True
+except ImportError:
+    HAVE_ARCH = False
+
+
+def dtab(spec):
+    """Hand-made align() output: {market: (t1 ymd array, d array)} -> Q with A = 1 + d, B = 1 (QLIKE_A - QLIKE_B = d;
+    B > 0 keeps A5.1's denominator nonzero)."""
+    return {m: dict(t1=np.asarray(t, dtype=np.int64), Q={"A": 1.0 + np.asarray(d, dtype=float), "B": np.ones(len(d))})
+            for m, (t, d) in spec.items()}
+
+
+def naive_dstar(al, starts, L):
+    """Reference: index every draw with cbb_indices and average each market's d over the drawn dates it has."""
+    dates, parts, _ = V.pooled_diff(al, "A", "B")
+    idx = V.cbb_indices(starts, len(dates), L)
+    return {m: d[idx].sum(axis=1) / has[idx].sum(axis=1) for m, (d, has) in parts.items()}
+
+
+class Boot(unittest.TestCase):
+    def test_worked_example_a36(self):
+        np.testing.assert_array_equal(V.cbb_indices(np.array([[8, 2, 5]]), 10, 4)[0], [8, 9, 0, 1, 2, 3, 4, 5, 5, 6])
+
+    def test_pooled_diff_a33(self):
+        # A3.3 example: Fri, Sat, Sun, Mon; EUR/USD on Fri and Mon only
+        t = [20240105, 20240106, 20240107, 20240108]
+        al = dtab({"EURUSD": ([t[0], t[3]], [-0.02, -0.01]), "BTCUSDT": (t, [0.01, -0.03, 0.02, -0.01])})
+        dates, parts, pooled = V.pooled_diff(al, "A", "B")
+        np.testing.assert_array_equal(dates, t)
+        np.testing.assert_allclose(pooled, [-0.005, -0.03, 0.02, -0.01], atol=1e-15)
+        np.testing.assert_array_equal(parts["EURUSD"][1], [1, 0, 0, 1])
+
+    def test_window_sums_equal_naive_indexing(self):
+        rng = np.random.default_rng(3)
+        t = ymd_days("2020-01-01", 53)
+        keep = rng.random(53) < 0.7                                      # market B has gaps
+        al = dtab({"A": (t, rng.normal(0, 1, 53)), "B": (t[keep], rng.normal(0, 1, keep.sum()))})
+        _, parts, _ = V.pooled_diff(al, "A", "B")
+        for L in (7, 22, 53):                                          # r = 4, 9, 53 (last block partial / full)
+            starts = rng.integers(0, 53, size=(300, int(np.ceil(53 / L))))
+            fast, empty = V.boot_stats(parts, starts, L)
+            ref = naive_dstar(al, starts, L)
+            self.assertFalse(empty.any())
+            for m in ("A", "B"):
+                np.testing.assert_allclose(fast[m], ref[m], rtol=1e-10, atol=1e-12)
+
+    def test_floor_22_binds_and_rounding(self):
+        x = np.zeros(50)
+        self.assertEqual(V.block_length(x, pw=lambda _: 3.2), (22, 3.2))       # floor binds
+        self.assertEqual(V.block_length(x, pw=lambda _: 22.0)[0], 22)
+        self.assertEqual(V.block_length(x, pw=lambda _: 37.2)[0], 38)           # rounded up
+        for bad in (np.nan, np.inf):
+            with self.assertRaises(ValueError):
+                V.block_length(x, pw=lambda _, b=bad: b)
+        al = dtab({"A": (ymd_days("2020-01-01", 200), np.ones(200))})
+        self.assertEqual(V.bootstrap_p(al, "A", "B", draws=50, pw=lambda _: 3.2)["L"], 22)   # seen inside the run
+
+    def test_planted_large_difference_p_near_0(self):
+        rng = np.random.default_rng(5)
+        n = 600
+        al = dtab({m: (ymd_days("2020-01-01", n), rng.normal(-0.5, 1.0, n)) for m in ("a", "b", "c", "d")})
+        r = V.bootstrap_p(al, "A", "B", draws=2000, pw=lambda _: 5.0)
+        self.assertLess(r["D"], 0)
+        self.assertLess(r["p"], 0.001)
+        self.assertEqual(r["empty"], 0)
+
+    def test_zero_mean_difference_p_roughly_uniform(self):
+        rng = np.random.default_rng(9)
+        ps = []
+        for _ in range(300):
+            al = dtab({m: (ymd_days("2020-01-01", 220), rng.normal(0.0, 1.0, 220)) for m in ("a", "b")})
+            ps.append(V.bootstrap_p(al, "A", "B", draws=400, seed=int(rng.integers(1 << 30)), pw=lambda _: 1.0)["p"])
+        ps = np.array(ps)
+        self.assertTrue(0.40 < ps.mean() < 0.60, ps.mean())
+        self.assertTrue(0.01 <= np.mean(ps < 0.05) <= 0.11, np.mean(ps < 0.05))   # binomial(300, 0.05): ~0.02-0.08
+
+    def test_seed_reproducible(self):
+        rng = np.random.default_rng(2)
+        al = dtab({m: (ymd_days("2020-01-01", 300), rng.normal(-0.05, 1.0, 300)) for m in ("a", "b")})
+        r1 = V.bootstrap_p(al, "A", "B", draws=1000, pw=lambda _: 5.0)
+        r2 = V.bootstrap_p(al, "A", "B", draws=1000, pw=lambda _: 5.0)
+        self.assertEqual(r1["Dstar"].tobytes(), r2["Dstar"].tobytes())
+        self.assertEqual(r1["p"], r2["p"])
+        self.assertEqual(r1["seed"], 20261130)
+        r3 = V.bootstrap_p(al, "A", "B", draws=1000, seed=1, pw=lambda _: 5.0)
+        self.assertNotEqual(r1["Dstar"].tobytes(), r3["Dstar"].tobytes())
+
+    def test_empty_market_draw_counts_against_a34(self):
+        # market b has one date (position 29 of 30); hand starts: draw 0 never reaches 29, draw 1 does.
+        t = ymd_days("2020-01-01", 30)
+        al = dtab({"a": (t, np.full(30, -1.0)), "b": (t[29:], [-1.0])})
+        starts = np.array([[0, 2], [0, 8]])                              # L = 22: draw 0 = 0..21, 2..9; draw 1 = 0..21, 8..15
+        starts[1, 1] = 22                                                # draw 1 second block = 22..29 (includes 29)
+        r = V.bootstrap_p(al, "A", "B", pw=lambda _: 1.0, starts=starts)
+        self.assertEqual(r["empty"], 1)
+        self.assertEqual(r["p"], 0.5)          # draw 0 empty -> counted; draw 1: D* = -1 = D, D* - D = 0 > D = -1 -> not
+
+    def test_gates_sequence(self):
+        t = ymd_days("2020-01-01", 300)
+        rng = np.random.default_rng(4)
+
+        def al(h_gain, t_gain):
+            out = {}
+            for m in ("a", "b", "c", "d"):
+                b1 = 1.0 + rng.random(300)
+                out[m] = dict(t1=t, Q={"B1": b1, "B2": b1 + 0.1, "H": b1 - h_gain, "T": b1 - h_gain - t_gain})
+            return out
+
+        g = V.gates(al(0.0, 0.5), pw=lambda _: 5.0, draws=500)           # H no better than B1 -> G1 fails, G2 not run
+        self.assertEqual(g["bench"], "B1")
+        self.assertFalse(g["G1"]["passed"])
+        self.assertIsNone(g["G2"])
+        g = V.gates(al(0.2, 0.0), pw=lambda _: 5.0, draws=500)           # G1 passes; T = H -> G2 runs and fails
+        self.assertTrue(g["G1"]["passed"])
+        self.assertEqual((g["G1"]["agree"], g["G1"]["need"]), (4, 3))
+        self.assertIsNotNone(g["G2"])
+        self.assertFalse(g["G2"]["passed"])
+
+    @unittest.skipUnless(HAVE_ARCH, "arch not installed")
+    def test_arch_columns_a61(self):
+        from arch.bootstrap import optimal_block_length
+        x = np.random.default_rng(1).normal(size=500)
+        self.assertEqual(list(optimal_block_length(x).columns), ["stationary", "circular"])   # A6.1: exact, in order
+
+    @unittest.skipUnless(HAVE_ARCH, "arch not installed")
+    def test_arch_block_length_on_ar1(self):
+        rng = np.random.default_rng(6)
+        e = rng.normal(size=3000)
+        x = np.empty(3000)
+        x[0] = e[0]
+        for i in range(1, 3000):
+            x[i] = 0.9 * x[i - 1] + e[i]
+        L, b = V.block_length(x)
+        self.assertTrue(np.isfinite(b) and b > 1.0)
+        self.assertEqual(L, max(22, int(np.ceil(b))))
+
+
 # ---- §8 QLIKE (U-check "QLIKE by hand", §11); A2.2-A2.5 tuning pieces ----------------------------------------------------
 class Qlike(unittest.TestCase):
     def test_by_hand(self):
