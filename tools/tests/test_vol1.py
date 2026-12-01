@@ -506,6 +506,47 @@ class Align(unittest.TestCase):
             self.assertTrue(all(np.all(q >= 0) for q in al[m]["Q"].values()))
 
 
+# ---- step 3.2: §9 decision rule (A3.2, A5.1) ---------------------------------------------------------------------------
+def qtab(spec):
+    """Hand-made align() output with constant daily QLIKE: {market: (days, {model: value})}."""
+    return {m: dict(Q={k: np.full(n, v) for k, v in q.items()}) for m, (n, q) in spec.items()}
+
+
+class Rule9(unittest.TestCase):
+    def test_better_benchmark_equal_weight_a32(self):
+        # A3.2 worked example: equal weight -> B1 (0.350 vs 0.365); weighting by days would pick B2 (0.325 vs 0.3175)
+        al = qtab({"EURUSD": (3000, {"B1": 0.30, "B2": 0.27}), "BTCUSDT": (1000, {"B1": 0.40, "B2": 0.46})})
+        name, pooled = V.better_benchmark(al)
+        self.assertEqual(name, "B1")
+        self.assertAlmostEqual(pooled["B1"], 0.350, places=12)
+        self.assertAlmostEqual(pooled["B2"], 0.365, places=12)
+        al = qtab({"A": (5, {"B1": 0.25, "B2": 0.25})})
+        self.assertEqual(V.better_benchmark(al)[0], "B1")                         # exact tie -> B1
+        al = qtab({"A": (5, {"B1": 0.25, "B2": 0.20})})
+        self.assertEqual(V.better_benchmark(al)[0], "B2")
+
+    def test_compare_a51_by_hand(self):
+        al = qtab({"m1": (10, {"A": 0.18, "B": 0.20}), "m2": (30, {"A": 0.39, "B": 0.40})})
+        c = V.compare(al, "A", "B")
+        self.assertAlmostEqual(c["Dbar"]["m1"], -0.02, places=12)
+        self.assertAlmostEqual(c["Dbar"]["m2"], -0.01, places=12)
+        self.assertAlmostEqual(c["D"], -0.015, places=12)                          # equal weights, not by days
+        self.assertAlmostEqual(c["Bbar"], 0.30, places=12)
+        self.assertAlmostEqual(c["pct"], -5.0, places=10)                          # not the -6.25 of per-market %
+
+    def test_decide(self):
+        d4 = {"a": -1.0, "b": -1.0, "c": -1.0, "d": 1.0}
+        self.assertTrue(V.decide(0.049, d4)["passed"])
+        self.assertFalse(V.decide(0.05, d4)["passed"])                             # p < 0.05 strict
+        self.assertFalse(V.decide(0.001, dict(d4, c=0.0))["passed"])               # Dbar_m < 0 strict: 0 does not agree
+        self.assertEqual(V.decide(0.001, dict(d4, c=0.0))["agree"], 2)
+        d5 = {"a": -1.0, "b": -1.0, "c": -1.0, "d": 1.0, "e": 1.0}
+        self.assertFalse(V.decide(0.001, d5)["passed"])                            # 3 of 5 < 4
+        self.assertTrue(V.decide(0.001, dict(d5, e=-1.0))["passed"])               # 4 of 5
+        with self.assertRaises(ValueError):
+            V.decide(0.001, {"a": -1.0, "b": -1.0, "c": -1.0})                    # 3 markets: no stated rule
+
+
 # ---- §8 QLIKE (U-check "QLIKE by hand", §11); A2.2-A2.5 tuning pieces ----------------------------------------------------
 class Qlike(unittest.TestCase):
     def test_by_hand(self):

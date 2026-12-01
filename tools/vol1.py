@@ -600,6 +600,45 @@ def mean_ratio(al):
     return dict(per_market=per, pooled={n: float(np.mean(list(per[n].values()))) for n in models}, rv_over_f=inv)
 
 
+# ---- step 3.2: §9 decision rule (G1 / G2; A3.2, A5.1) ---------------------------------------------------------------
+ALPHA = 0.05                   # §9: one-sided bootstrap p-value of D < 0 below 0.05
+AGREE = {4: 3, 5: 4}           # §9: Dbar_m < 0 on >= 3 of 4 markets (dev); §12 11c: >= 4 of 5 (confirmation)
+
+
+def mean_qlike(al):
+    """{model: {market: mean daily QLIKE over the A3.1 rows}} from align()."""
+    models = list(next(iter(al.values()))["Q"])
+    return {n: {m: float(np.mean(a["Q"][n])) for m, a in al.items()} for n in models}
+
+
+def better_benchmark(al):
+    """§9 + A3.2: of B1, B2 the one with the lower equal-weight mean over markets of its per-market mean QLIKE; an exact
+    tie goes to B1 (§4 order). Returns (name, {"B1": pooled, "B2": pooled}); both are reported as information."""
+    mq = mean_qlike(al)
+    pooled = {n: float(np.mean(list(mq[n].values()))) for n in ("B1", "B2")}
+    return ("B1" if pooled["B1"] <= pooled["B2"] else "B2"), pooled
+
+
+def compare(al, A, B):
+    """§9 for A vs B: Dbar_m = mean over market m's A3.1 rows of (QLIKE_A - QLIKE_B) (negative = A better);
+    D = equal-weight mean over markets of Dbar_m; A5.1: pct = 100 D / Bbar, Bbar = equal-weight mean of B's per-market
+    mean QLIKE (information, never a pass condition)."""
+    Dbar = {m: float(np.mean(a["Q"][A] - a["Q"][B])) for m, a in al.items()}
+    D = float(np.mean(list(Dbar.values())))
+    Bbar = float(np.mean([np.mean(a["Q"][B]) for a in al.values()]))
+    return dict(A=A, B=B, Dbar=Dbar, D=D, Bbar=Bbar, pct=100.0 * D / Bbar)
+
+
+def decide(p, Dbar):
+    """§9 / §12: pass iff p < ALPHA (strict) and Dbar_m < 0 (strict) on at least AGREE[number of markets] markets.
+    A market count not in AGREE raises (the spec states 3 of 4 and 4 of 5 only)."""
+    n = len(Dbar)
+    if n not in AGREE:
+        raise ValueError(f"{n} markets: the agreement rule is stated for {sorted(AGREE)} only")
+    agree = int(sum(v < 0 for v in Dbar.values()))
+    return dict(passed=bool(p < ALPHA and agree >= AGREE[n]), p=float(p), agree=agree, need=AGREE[n], markets=n)
+
+
 # ---- confirmation path, F-b (§12) behind the freeze-hash guard -------------------------------------------------------
 CONFIRMATION = ("GBPUSD", "USDJPY", "USDCHF", "USDCAD", "NZDUSD")   # §12 K-b; data not on disk until the freeze (D-a)
 FREEZE_HASH = None             # §12: set ONLY by the dated freeze amendment (the freeze commit hash); None = not frozen
