@@ -428,6 +428,84 @@ class Expanding(unittest.TestCase):
         self.assertFalse(np.array_equal(R0["F"][early], R1["F"][early]))
 
 
+# ---- step 3.1: aligned forecasts, daily QLIKE (A3.1), mean F / RV (A4.1) -------------------------------------------------
+class Align(unittest.TestCase):
+    FK = 25                                                  # hand-sized: comparison rows k = 25 .. 29 of 30 days
+
+    def series(self):
+        rng = np.random.default_rng(11)
+        return {"A": (ymd_days("2020-01-01", 30), rng.uniform(1.0, 3.0, 30)),
+                "B": (ymd_days("2020-01-03", 30), rng.uniform(2.0, 5.0, 30))}
+
+    def stub(self, S, mult):
+        """A fitted-model table shaped like expanding()'s: F = mult x RV on forecast rows, NaN elsewhere."""
+        R = V.pooled_rows(S)
+        R["fc"] = R["k"] >= self.FK
+        R["F"] = np.where(R["fc"], mult * np.exp(R["y"]), np.nan)
+        return R
+
+    def test_rows_benchmarks_and_qlike_by_hand(self):
+        S = self.series()
+        al = V.align(S, {"H": self.stub(S, 2.0), "T": self.stub(S, 1.0)}, first_k=self.FK)
+        self.assertEqual(list(al), ["A", "B"])
+        for m, (ymd, rv) in S.items():
+            a = al[m]
+            np.testing.assert_array_equal(a["k"], [25, 26, 27, 28, 29])
+            np.testing.assert_array_equal(a["t1"], ymd[25:])
+            np.testing.assert_array_equal(a["rv"], rv[25:])
+            self.assertEqual(list(a["F"]), ["B1", "B2", "H", "T"])
+            self.assertAlmostEqual(a["F"]["B1"][0], rv[3:25].mean(), places=12)      # RV_m of day 25 = days 3 .. 24
+            f = rv[0]
+            for j in range(1, 26):                                                  # EWMA by hand up to day 25
+                f = 0.94 * f + 0.06 * rv[j - 1]
+            self.assertAlmostEqual(a["F"]["B2"][0], f, places=12)
+            np.testing.assert_allclose(a["Q"]["H"], 0.5 - math.log(0.5) - 1.0, rtol=1e-12)   # RV/F = 1/2: 0.19315
+            np.testing.assert_allclose(a["Q"]["T"], 0.0, atol=1e-12)                        # F = RV
+            self.assertTrue(np.all(a["Q"]["B1"] > 0) and np.all(a["Q"]["B2"] > 0))
+
+    def test_guard_fires_on_a_missing_or_nonpositive_forecast(self):
+        S = self.series()
+        for bad in (np.nan, 0.0, -1.0, np.inf):
+            T = self.stub(S, 1.0)
+            i = int(np.nonzero((T["m"] == "B") & (T["k"] == 27))[0][0])
+            T["F"][i] = bad
+            with self.assertRaises(ValueError) as c:
+                V.align(S, {"H": self.stub(S, 2.0), "T": T}, first_k=self.FK)
+            msg = str(c.exception)
+            self.assertIn("B T", msg)
+            self.assertIn(str(int(S["B"][0][27])), msg)                             # names the date
+
+    def test_guard_fires_on_mismatched_rows(self):
+        S = self.series()
+        H = self.stub(S, 2.0)
+        H["fc"][(H["m"] == "A") & (H["k"] == 29)] = False                          # a forecast row missing from H
+        with self.assertRaises(ValueError):
+            V.align(S, {"H": H}, first_k=self.FK)
+        H = self.stub(S, 2.0)
+        H["t1"] = H["t1"] + 1                                                      # rows on the wrong dates
+        with self.assertRaises(ValueError):
+            V.align(S, {"H": H}, first_k=self.FK)
+
+    def test_mean_ratio_a41_by_hand(self):
+        # A4.1 worked example: RV 1, 3, F 2, 2 -> 1.00 (the daily-ratio mean would be 1.33); market B: F = 2 RV -> 2.00
+        al = {"A": dict(rv=np.array([1.0, 3.0]), F={"H": np.array([2.0, 2.0])}),
+              "B": dict(rv=np.array([1.0, 2.0, 4.0]), F={"H": np.array([2.0, 4.0, 8.0])})}
+        r = V.mean_ratio(al)
+        self.assertAlmostEqual(r["per_market"]["H"]["A"], 1.0, places=12)
+        self.assertAlmostEqual(r["per_market"]["H"]["B"], 2.0, places=12)
+        self.assertAlmostEqual(r["pooled"]["H"], 1.5, places=12)                   # equal weights, not 4 / 3 by days
+        self.assertAlmostEqual(r["rv_over_f"]["H"]["A"], 1.0, places=12)           # (1/2 + 3/2) / 2
+        self.assertAlmostEqual(r["rv_over_f"]["H"]["B"], 0.5, places=12)
+
+    def test_with_expanding_H(self):
+        S = Expanding().series()
+        R, _ = V.expanding(S, V.fit_H, V.forecast_H)
+        al = V.align(S, {"H": R})
+        for m in S:
+            self.assertEqual(len(al[m]["k"]), 2000 - 1000)                         # every row from day 1,001
+            self.assertTrue(all(np.all(q >= 0) for q in al[m]["Q"].values()))
+
+
 # ---- §8 QLIKE (U-check "QLIKE by hand", §11); A2.2-A2.5 tuning pieces ----------------------------------------------------
 class Qlike(unittest.TestCase):
     def test_by_hand(self):

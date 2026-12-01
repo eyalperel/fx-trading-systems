@@ -1,7 +1,8 @@
 """VOL1: next-day 5-minute realized variance forecasting. Criteria docs/preregistration/VOL1_RVForecast_Criteria.md
 (dc6daf1) + Amendment 1 (f67addc). This file holds the DATA LAYER (handoff order 1) and, below it, the MODELS
 (order 2: series, HAR inputs, B1, B2, H, expanding window, QLIKE, T, F-b confirmation path); loss, bootstrap and controls
-are added later (orders 3-4). Amendment 2 (28fc387): model clarifications A2.1-A2.6.
+are added later (orders 3-4). Amendment 2 (28fc387): model clarifications A2.1-A2.6. Step 3 (loss,
+§9 rule, §10 bootstrap) follows Amendment 3 (26c4fb5, A3.1-A3.6) and Amendment 4 (d54f3fd, A4.1).
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / Amendment 1 item):
@@ -560,6 +561,43 @@ def forecast_T(fit, rows):
     X, _, mu = _demean(rows, fit["means"])
     pred = fit["booster"].predict(_xgb().DMatrix(X)).astype(float)
     return np.exp(pred + mu + fit["s2"] / 2.0)
+
+
+# ---- step 3: aligned forecasts and daily QLIKE (§8, Amendment 3 A3.1), mean F / RV (§6, Amendment 4 A4.1) -------------
+def align(series, fitted, first_k=FIRST_K):
+    """A3.1: per market, the comparison rows = all its HAR rows with k >= first_k (forecast targets from day 1,001, §5).
+    series: {market: (ymd, rv)} AVAILABLE days (available()); fitted: {model name: table} from expanding() (or
+    confirm_forecasts()), e.g. {"H": R_H, "T": R_T}; B1 and B2 are computed here from the series (§4).
+    Every model must have a finite F > 0 on every row, or ValueError naming market, model and date (A3.1: no row is
+    dropped). A fitted table whose forecast rows are not exactly these rows (k, t1) also raises.
+    Returns {market: dict(k, t1, rv, F={model: F}, Q={model: daily QLIKE (§8)})}, models in order B1, B2, then fitted."""
+    out = {}
+    for m in sorted(series):
+        ymd, rv = np.asarray(series[m][0]), np.asarray(series[m][1], dtype=float)
+        if len(rv) <= max(first_k, W_M):
+            raise ValueError(f"{m}: {len(rv)} available days, no forecast row")
+        k = np.arange(max(first_k, W_M), len(rv))
+        F = {"B1": b1_forecast(rv)[k], "B2": b2_forecast(rv)[k]}
+        for name, R in fitted.items():
+            sel = (R["m"] == m) & R["fc"]
+            if not (np.array_equal(R["k"][sel], k) and np.array_equal(R["t1"][sel], ymd[k])):
+                raise ValueError(f"A3.1: {name} forecast rows for {m} do not match the comparison rows")
+            F[name] = np.asarray(R["F"][sel], dtype=float)
+        for name, f in F.items():
+            bad = ~(np.isfinite(f) & (f > 0))
+            if bad.any():
+                raise ValueError(f"A3.1: {m} {name} has no valid forecast (F = {f[bad][0]}) on {int(ymd[k][bad][0])}")
+        out[m] = dict(k=k, t1=ymd[k], rv=rv[k], F=F, Q={name: qlike(rv[k], f) for name, f in F.items()})
+    return out
+
+
+def mean_ratio(al):
+    """A4.1: per market and model, mean(F) / mean(RV) over the A3.1 rows; pooled per model = equal-weight mean over
+    markets (V11 is scored on it). Information only: mean(RV / F) per market and model."""
+    models = list(next(iter(al.values()))["F"])
+    per = {n: {m: float(np.mean(a["F"][n]) / np.mean(a["rv"])) for m, a in al.items()} for n in models}
+    inv = {n: {m: float(np.mean(a["rv"] / a["F"][n])) for m, a in al.items()} for n in models}
+    return dict(per_market=per, pooled={n: float(np.mean(list(per[n].values()))) for n in models}, rv_over_f=inv)
 
 
 # ---- confirmation path, F-b (§12) behind the freeze-hash guard -------------------------------------------------------
