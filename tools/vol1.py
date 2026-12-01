@@ -1,6 +1,6 @@
 """VOL1: next-day 5-minute realized variance forecasting. Criteria docs/preregistration/VOL1_RVForecast_Criteria.md
 (dc6daf1) + Amendment 1 (f67addc). This file holds the DATA LAYER (handoff order 1) and, below it, the MODELS (order 2,
-being built: series, HAR inputs, B1, B2, H fit so far); loss, bootstrap and controls are added later (orders 3-4).
+being built: series, HAR inputs, B1, B2, H, expanding window so far); loss, bootstrap and controls are added later (orders 3-4).
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / Amendment 1 item):
@@ -378,6 +378,57 @@ def har_forecast(fit, x, mkt):
         raise ValueError(f"no intercept for {sorted(missing)}")
     a = np.array([fit["a"][str(m)] for m in mkt])
     return np.exp(a + x @ fit["b"] + fit["s2"] / 2.0)
+
+
+# ---- expanding window, yearly refit (§5) -----------------------------------------------------------------------------
+FIRST_K = 1000                 # §5: a market's first 1,000 available days are training only; forecasts start on day 1,001
+
+
+def train_cutoff(year):
+    """§5: the fit for calendar year `year` uses rows whose TARGET date is before 1 January of that year (ymd int).
+    A row's inputs are dated before its target, so no information from the forecast year enters the fit."""
+    return year * 10000 + 101
+
+
+def pooled_rows(series):
+    """series: {market: (ymd, rv)} AVAILABLE days (available()). -> one pooled table of HAR rows (har_rows), all markets,
+    with m (market), k, t, t1, x, y. A market's rows enter from its 22nd available day (§5: "from its first day";
+    har_rows has the 22-day reading)."""
+    parts = []
+    for m in sorted(series):
+        h = har_rows(*series[m])
+        h["m"] = np.full(len(h["k"]), m)
+        parts.append(h)
+    return {c: np.concatenate([p[c] for p in parts]) for c in ("m", "k", "t", "t1", "x", "y")}
+
+
+def expanding(series, fit_fn, forecast_fn, first_k=FIRST_K):
+    """§5 for one model: for each calendar year Y holding a forecast target, fit_fn(training rows) on every row with
+    t1 < train_cutoff(Y), then forecast_fn(fit, rows) for the rows of year Y with k >= first_k. Rows are dicts of the
+    pooled_rows columns (fit_fn may use t1, e.g. the trees' inner split by date). Returns (table, fits): table = pooled
+    rows + F (NaN where not forecast) + fc (forecast-row mask); fits = one record per year."""
+    R = pooled_rows(series)
+    fc = R["k"] >= first_k
+    yr = R["t1"] // 10000
+    F = np.full(len(R["y"]), np.nan)
+    fits = []
+    for Y in np.unique(yr[fc]):
+        tr = R["t1"] < train_cutoff(int(Y))
+        f = fit_fn({c: v[tr] for c, v in R.items()})
+        sel = fc & (yr == Y)
+        F[sel] = forecast_fn(f, {c: v[sel] for c, v in R.items()})
+        fits.append(dict(year=int(Y), n_train=int(tr.sum()), n_fc=int(sel.sum()), last_train_t1=int(R["t1"][tr].max()),
+                         fit=f))
+    R.update(F=F, fc=fc)
+    return R, fits
+
+
+def fit_H(rows):
+    return har_fit(rows["x"], rows["y"], rows["m"])
+
+
+def forecast_H(fit, rows):
+    return har_forecast(fit, rows["x"], rows["m"])
 
 
 def main(argv=None):

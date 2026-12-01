@@ -367,5 +367,66 @@ class HarOLS(unittest.TestCase):
             V.har_fit(x, np.arange(8.0), ["M"] * 8)
 
 
+# ---- §5 expanding window, yearly refit; U-check "refit-date leakage test" (§11) ---------------------------------------------
+def ymd_days(start, n):
+    """n consecutive calendar dates from start ('YYYY-MM-DD') as ymd ints."""
+    d = np.arange(np.datetime64(start, "D"), np.datetime64(start, "D") + np.timedelta64(n, "D"))
+    return np.array([int(s.replace("-", "")) for s in d.astype(str)], dtype=np.int64)
+
+
+class Expanding(unittest.TestCase):
+    D_SPIKE_K = 1500                                         # spike planted on market A's available day 1,500
+
+    def series(self, spike=False):
+        rng = np.random.default_rng(7)
+        b = np.array([0.40, 0.35, 0.15])
+        A = sim_log_har(-9.0, b, 0.5, 2000, rng)
+        B = sim_log_har(-7.5, b, 0.5, 2000, rng)
+        if spike:
+            A = A.copy()
+            A[self.D_SPIKE_K] *= 1e3
+        return {"A": (ymd_days("2010-01-01", 2000), A), "B": (ymd_days("2011-03-01", 2000), B)}
+
+    def forecasts(self, spike=False):
+        return V.expanding(self.series(spike), V.fit_H, V.forecast_H)
+
+    def test_rows_and_refit_dates(self):
+        R, fits = self.forecasts()
+        for m in ("A", "B"):
+            km = R["k"][(R["m"] == m) & R["fc"]]
+            self.assertEqual(int(km.min()), 1000)                          # forecasts start on available day 1,001
+        self.assertTrue(np.all(np.isfinite(R["F"][R["fc"]])) and np.all(np.isnan(R["F"][~R["fc"]])))
+        # A 2010-01-01 + 1000 d = 2012-09-27 -> first forecast year 2012; B ends 2011-03-01 + 1999 d = 2016-08-20
+        self.assertEqual([f["year"] for f in fits], [2012, 2013, 2014, 2015, 2016])
+        for f in fits:
+            self.assertLess(f["last_train_t1"], f["year"] * 10000 + 101)   # nothing from the forecast year
+            self.assertEqual(f["n_train"], int(np.sum(R["t1"] < f["year"] * 10000 + 101)))
+        self.assertEqual(sum(f["n_fc"] for f in fits), int(R["fc"].sum()))  # every forecast row in exactly one year
+        self.assertEqual(sorted(fits[0]["fit"]["a"]), ["A", "B"])          # B's rows enter before its own forecasts
+
+    def test_future_spike_changes_no_earlier_forecast(self):
+        R0, _ = self.forecasts()
+        R1, _ = self.forecasts(spike=True)
+        d = int(R0["t1"][(R0["m"] == "A") & (R0["k"] == self.D_SPIKE_K)][0])   # the spike's date (2014-02-09)
+        early = R0["fc"] & (R0["t1"] <= d)                 # both markets, target on or before the spike day
+        self.assertGreater(int(early.sum()), 500)
+        np.testing.assert_array_equal(R0["F"][early], R1["F"][early])
+        nxt = (R0["m"] == "A") & (R0["k"] == self.D_SPIKE_K + 1)
+        self.assertNotEqual(float(R0["F"][nxt][0]), float(R1["F"][nxt][0]))   # the spike does reach the next day
+
+    def test_leakage_check_fires_on_a_leaky_cutoff(self):
+        # planted defect: the fit for year Y also sees year Y's rows -> forecasts before the spike in its year change
+        R0, _ = self.forecasts()
+        orig = V.train_cutoff
+        V.train_cutoff = lambda year: (year + 1) * 10000 + 101
+        try:
+            R1, _ = self.forecasts(spike=True)
+        finally:
+            V.train_cutoff = orig
+        d = int(R0["t1"][(R0["m"] == "A") & (R0["k"] == self.D_SPIKE_K)][0])
+        early = R0["fc"] & (R0["t1"] <= d)
+        self.assertFalse(np.array_equal(R0["F"][early], R1["F"][early]))
+
+
 if __name__ == "__main__":
     unittest.main()
