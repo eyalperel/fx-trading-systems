@@ -1,6 +1,8 @@
 # Project State — fx-trading-systems
 
-**As of:** 2026-11-30 (**Decision N8: V, volatility forecasting component; VOL1 pre-registered** (`dc6daf1`, branch
+**As of:** 2026-12-01 (**VOL1 data layer PASS** (data run 2, `02ac18b`): daily 5-minute RV on the 4 dev markets, every
+guard held; VOL1 Amendment 1 (`f67addc`, clarifications Q1-Q4 + 9.6); `r1_data` New York offset table fixed (`9898c08`, AUD/USD
+2002); next: VOL1 step 2, models (`HANDOFF_VOL1.md`); before that: 2026-11-30 **Decision N8: V, volatility forecasting component; VOL1 pre-registered** (`dc6daf1`, branch
 `vol1-rv-forecast`): does HAR-RV beat simple benchmarks at forecasting next-day 5-minute realized variance on the 4 dev
 markets (G1), and do boosted trees on HAR's inputs beat HAR (G2)? Winner frozen, confirmed on 5 held-out USD majors (first
 planned use of the confirmation set; data downloaded only after the freeze, D-a); BTC 5m data recorded (`30ba95b`); next:
@@ -174,6 +176,12 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   QLIKE; G1 (H vs better benchmark) then G2 (T vs H), one-sided 5%, circular block bootstrap (Politis-White, floor 22), >= 3 of
   4 markets; controls first (null / power / ladder Delta 0.10-0.40). Confirmation: GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD
   with each year's dev-only fit (F-b), >= 4 of 5, one run. Predictions V1-V12 (G1 pass 85%, G2 pass 15%).
+  **Data layer 2026-12-01 (run 2 PASS, `02ac18b`):** days built 5,551 / 6,331 / 4,149 / 3,363 (EUR/USD, AUD/USD, EUR/JPY,
+  BTC), dropped by 9.5: 4 / 6 / 3 / 1. Amendment 1 (`f67addc`): Q1-b first return only from a price <= 96 h old (convention);
+  Q2-c / Q3-s weekend-dated records left out before holiday folding; Q3-a intervals (S, S + 5 min]; 9.6 prices ask per the
+  manual, not verified; Q4-a folded day = n x 288 intervals. Guard G0-a: a counted day with RV = 0 stops the build (did not
+  fire). (b) Every folded day was dropped by 9.5 (7 of 7); AUD/USD / EUR/JPY print exactly at Sunday 17:00 (575 / 312 records,
+  left out). Record `analysis/vol1/VOL1_data_run1_prediction.md` (run 1 FAIL: guard fired on the r1_data defect below).
 - **Ehlers' 2015 "pink noise"** measurement is brown noise (f⁻²).
 
 ---
@@ -198,6 +206,7 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
 | — | `.gitignore` line 13 `Results/` (meant for Zorro's folder) also matches every lowercase `results/` folder, because git runs with `core.ignorecase = true` (b, found 2026-11-24): template checker outputs (S4, P5, P6, R1a-d) were never committed; harness results were force-added | Records cited by the criteria docs existed only on disk. Force-added 2026-11-24 (PERF1 report + template results). **Resolved 2026-11-27** (branch `housekeeping-gitignore-config`): `/History/`, `/Log/`, `/Results/` anchored to the repo root; lowercase `results/` files no longer ignored (checked with `core.ignorecase = true`; no ignored file became visible) |
 | — | Intermittent test errors (`test_cli` MemoryError in Claude Code's shell, ×2; once 4/144 ERRORs in Git Bash, cause not captured) | CLAUDE.md §8 now requires tracebacks + rerun; watch |
 | — | `docs/indicators/SuperSmoother_Notes.md`: SS3 sections dated before 2026-11-16 describe the superseded hybrid (Key Finding 2, coefficients, SS3 table rows, SS3 Period column) | Flagged by a notice in the file; not re-measured for the corrected SS3 |
+| — | `r1_data.ny_local` offset table started 2003-01-01: earlier stamps took index -1 = the last offset (EST, Nov 2027), so AUD/USD 2002 EDT records were dated one hour off (b, VOL1 data run 1) | **Resolved 2026-12-01** (`9898c08`): table from 1999, `ny_local` raises outside it. (c) Tools that read AUD/USD bars before 2003 had the shift; their traded / checked spans start 2007: not re-run |
 | — | The `PI` macro is 3.14159 in Zorro 3.11 (b, `Include/trading.h:25`); used library-wide | Tiny: ~1e-6 bars of lag, ~1e-8 in filter output (gotchas 9d.2). **Decided 2026-11-06 (HARNESS_DESIGN D3): keep `PI`**; each spec records the gap in its tolerance floor |
 
 **Inference:** given that every test script reviewed so far could not fail, the
@@ -515,6 +524,11 @@ file's first rows exactly.
    2 kept 'secondary'). Availability: xgboost 3.1.3, arch 8.0.0 (Politis-White) present; confirmation majors not on disk, by
    design downloaded only after the freeze (D-a). BTC 5m downloaded and checked (`30ba95b`). **Next: build `tools/vol1.py` +
    tests, data layer first** (9.1-9.8 guards), then models, bootstrap, controls; reviewed before any run.
+   **VOL1 step 1, data layer (2026-11-30/12-01):** Amendment 1 `f67addc` (Q1-b, Q2-c, Q3-a + Q3-s, 9.6 record, Q4-a; user: as
+   recommended on each); `tools/vol1.py` data layer + 20 tests, guard G0-a, predictions (`d3143bf`); data run 1 FAIL (AUD/USD:
+   "interval outside its segment" = `r1_data` offset table from 2003, fixed `9898c08` + 5 tests; 2 Windows-only `test_prem3`
+   errors fixed test-side `9a8f68b`; tools 285 OK); **data run 2 PASS** (`02ac18b`, outputs committed). **Next: step 2, models**
+   (B1, B2, H, T, yearly refit, back-transform, F-b path behind the freeze hash; QLIKE / EWMA-by-hand / leakage U-checks).
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template
