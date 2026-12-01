@@ -1,6 +1,10 @@
 # Project State — fx-trading-systems
 
-**As of:** 2026-12-01 (**VOL1 step 2, models PASS** (unit tests only, `475fcf1` .. `42bfefb`): B1, B2, H, T, yearly refit,
+**As of:** 2026-12-01 (**VOL1 step 3, loss / G1-G2 rule / bootstrap PASS** (unit tests only, `ed265e9` .. `8a86a3c`): A3.1
+forecast rows + daily QLIKE, mean F / RV (A4.1), better benchmark, D and % improvement (A3.2, A5.1), decide (3 of 4 / 4 of
+5), circular block bootstrap over dates (A3.3-A3.6; arch column `circular`, A6.1), gates G1 -> G2; VOL1 Amendments 3-6
+(`26c4fb5`, `d54f3fd`, `649297c`, `f3d67f4`); tools 346 OK; no model run on real data; next: VOL1 step 4 (controls, §11),
+then the one real run (`HANDOFF_VOL1.md`); before that: **VOL1 step 2, models PASS** (unit tests only, `475fcf1` .. `42bfefb`): B1, B2, H, T, yearly refit,
 QLIKE, F-b confirmation path behind the freeze-hash guard (seen to fire); VOL1 Amendment 2 (`28fc387`, A2.1-A2.6, model
 clarifications); tools 327 OK; no model run on real data; next: VOL1 step 3 (loss, G1 / G2, bootstrap), then step 4
 (controls), then the one real run (`HANDOFF_VOL1.md`); before that: **VOL1 data layer PASS** (data run 2, `02ac18b`): daily 5-minute RV on the 4 dev markets, every
@@ -191,6 +195,13 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   scoring (expected: BTC at the 2018 / 2019 refits); T-3a early-stopping QLIKE uses each round's validation-residual variance;
   T-4a that variance centred, n - 1, no bias term; T-5a seed 20261130, 1 thread, ties to the earliest round / first setting.
   (b) xgboost's `evals_result` keeps ~6 digits: the stopping curve is recorded at full precision instead (`12ea500`).
+  **Loss, rule, bootstrap 2026-12-01 (step 3, unit tests only; `ed265e9` .. `8a86a3c`):** Amendment 3 (`26c4fb5`): A3.1 one
+  row set per market (k >= 1,000), a missing / non-positive F stops the run; A3.2 better benchmark by the equal-weight mean
+  over markets (tie -> B1); A3.3 resample over the union of forecast dates; A3.4 a draw with a market lacking dates counts
+  against A (predicted 0); A3.5 L = max(22, ceil(PW)) per comparison; A3.6 own numpy draws, fresh default_rng(20261130) per
+  comparison, p without +1. Amendment 4 (`d54f3fd`): mean F / RV = mean F / mean RV, pooled equal weight (scores V11).
+  Amendment 5 (`649297c`): % improvement = 100 D / Bbar (scores V10). Amendment 6 (`f3d67f4`): arch 8.0.0 names the
+  circular length column `circular`, not `b_cb` (the docs' descriptive name, taken by A3.5 without checking).
 - **Ehlers' 2015 "pink noise"** measurement is brown noise (f⁻²).
 
 ---
@@ -545,8 +556,17 @@ file's first rows exactly.
    commit), 2.7 `42bfefb` (F-b + freeze-hash guard, seen to fire; guard tests fail with the guard disabled). Tools 327 OK.
    V1 (U-checks pass first time, 80%): **met, with a note**: every §11 U-check passed on its first run except T's leakage
    test, which errored on the precision bug above, not on leakage. Decided: no model run on real data before steps 3-4
-   (the first real run is the decisive one). **Next: step 3** (loss per market, better benchmark, G1 / G2 rule, circular
-   block bootstrap with Politis-White floor 22), **then step 4** (controls, §11), then predictions + the one real run.
+   (the first real run is the decisive one). Step 3: done (below).
+   **VOL1 step 3, loss / rule / bootstrap (2026-12-01): PASS on unit tests.** Readings §8-§10 leave open decided one at a
+   time and committed before the code (user: as recommended on each): Amendment 3 `26c4fb5` (A3.1-A3.6), Amendment 4
+   `d54f3fd` (A4.1, found while writing 3.1: V11 scoring), Amendment 5 `649297c` (A5.1, V10 scoring). Commits 3.1 `ed265e9`
+   (`align`, `mean_ratio`; 5 tests), 3.2 `8d18737` (`mean_qlike`, `better_benchmark`, `compare`, `decide`; 3 tests), 3.3
+   `8a86a3c` (`pooled_diff`, `block_length`, `cbb_indices`, `boot_stats`, `bootstrap_p`, `gates`; 11 tests). Guards seen to
+   fire (each disabled in turn, its test fails): A3.1 missing F and mismatched rows, floor 22, A3.4 empty-draw count, last-
+   block length. First 3.3 suite run: 2 arch tests failed (`KeyError: 'b_cb'`; prediction 346 OK at 85%: **missed**); arch
+   8.0.0 returns columns `stationary`, `circular`: Amendment 6 `f3d67f4` (A6.1, label only, rule unchanged), then 346 OK.
+   Tools 346 OK. No model run on real data. **Next: step 4** (controls, §11: simulator on the real calendars, runtime
+   estimate (D), control runner, controls run vs V2-V5), then predictions + the one real run.
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template
