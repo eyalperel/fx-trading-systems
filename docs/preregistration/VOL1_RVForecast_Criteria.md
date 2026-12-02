@@ -665,3 +665,29 @@ no `real` code exists; no model has been run on real RV. Both texts were read th
 
 Counts unchanged: models 4; tree settings 6 (within-model tuning); control draws 1,200; full-strategy variants 2.
 Confirmation set untouched.
+
+### Amendment 12 — the real run's order and guards (A12.1-A12.2), 2026-12-02, before any real-run code exists and before the real read
+
+Clarifications only: each item fixes a reading §9 / §13 leave open or adds a procedural guard. No model, input, grid, loss,
+decision rule, bootstrap size, seed or prediction changes; nothing is tuned. Decided in the build chat (A12.1-a, A12.2-a;
+user: as recommended). State when decided (b): Amendment 11 committed (`a1ce942`); controls PASS (detection bound Delta
+0.80); calibration values published; no `real` code exists; **no model has been run on real RV**. Labels as above.
+
+**A12.1 (A12.1-a; §9 "G2 (only if G1 passes)"): when T is computed.** The real run computes B1, B2 and H, aligns them
+(A3.1) and runs G1 first. **T is fitted and forecast only if G1 passes**; then T joins the aligned rows (A3.1 applies to it
+unchanged) and G2 runs. If G1 fails, no T forecast exists and nothing about T is reported (V10 and V11's T part are then
+recorded "not reached").
+- (c) Fitting T first and skipping G2 would leave T's forecasts on disk after a G1 fail: numbers of an untested comparison
+  that could still be looked at. The order costs nothing (T is fitted once either way when G1 passes).
+- Unchanged: each comparison's own block length (A3.5) and fresh `default_rng(20261130)` (A3.6), 10,000 draws (§10).
+
+**A12.2 (A12.2-a; §14 "committed before any run", §13 one read): guards of the one real run.**
+1. The four RV CSVs' sha256 must start with the data run 2 prefixes (as A7.5); a mismatch stops the run.
+2. `--record <path>`: the real-run prediction record must be tracked by git with no uncommitted change; otherwise the run
+   refuses to start. Its sha256 and the HEAD commit are written into the output header.
+3. If the output JSON already exists the run refuses: there is no silent second run (a rerun needs a dated amendment
+   stating why).
+Each guard has a unit test that plants the failure and sees it fire.
+
+Counts unchanged: models 4; tree settings 6 (within-model tuning); control draws 1,200; full-strategy variants 2.
+Confirmation set untouched.
