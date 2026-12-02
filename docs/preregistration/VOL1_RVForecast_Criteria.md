@@ -627,3 +627,41 @@ not extended again**.
 
 Counts: control draws 1,000 + 200 = 1,200 (was 1,000); models 4; tree settings 6 (within-model tuning); full-strategy
 variants 2. Confirmation set untouched.
+
+### Amendment 11 — the two 'secondary' sources read (A11.1-A11.2), 2026-12-02, before any real-run code exists and before the real read
+
+Source record only (§4, §8, §15 "labels stay 'secondary' ... to be read before the read-1 report cites them as (a)"). No
+model, loss, decision rule, bootstrap, control or prediction changes; nothing is tuned. Decided in the build chat (Stage C
+item 13). State when recorded (b): controls PASS (Amendment 10, detection bound Delta 0.80); calibration values published;
+no `real` code exists; no model has been run on real RV. Both texts were read through a text extraction of the full PDF
+(page numbers as printed), not from page images. Labels as above.
+
+**A11.1 (§4 B2): RiskMetrics lambda = 0.94.** J.P. Morgan / Reuters (1996), *RiskMetrics — Technical Document*, 4th ed.
+- (a) §5.3.2 (p. 97) names one decay factor for the daily data set, 0.94, and one for the monthly, 0.97; §5.3.2.2
+  (p. 100) and Table 5.9 (p. 100) restate 0.94 for 1-day forecasts.
+- (a) The recursion is applied to squared returns with the daily mean set to zero (eq. [5.23], p. 89; §5.3, pp. 92-93).
+- (a) How it was chosen (pp. 98-100, eqs. [5.30]-[5.35]): per series, the factor minimising the RMSE of the one-day
+  variance forecast; the published 0.94 is a weighted average of those per-series optima over several hundred series (the
+  text says 450 on p. 97 and 480 on p. 99).
+- (b) B2's recursion (§4) has the same form with RV(t) in place of r^2(t). The label of §4's citation changes from
+  "secondary" to (a), p. 97 / p. 100.
+- (c) 0.94 was set for squared daily returns under a squared-error criterion, not for RV under QLIKE: B2 is the
+  conventional fixed benchmark, not one tuned to this target (as §4 already says, the RV application is our adaptation).
+
+**A11.2 (§8): QLIKE in Patton (2011).** Patton, A. J. (2011), *Journal of Econometrics* 160(1), 246-256.
+- (a) Proposition 1, eq. (23): necessary and sufficient form of a loss whose ranking of forecasts is robust to noise in a
+  conditionally unbiased volatility proxy. Section 2.1: MSE (eq. (5)) is robust. QLIKE is defined in eq. (6) as
+  L = log h + sigma-hat^2 / h. Proposition 4, eq. (24): the robust homogeneous family; b = 0 gives MSE, b = -2 gives QLIKE,
+  up to additive and multiplicative constants. Proposition 2: QLIKE is the only robust loss that depends on the forecast
+  only through sigma-hat^2 / h.
+- (b) §8's QLIKE(t) = RV/F - ln(RV/F) - 1 equals the paper's eq. (6) minus (ln RV + 1), a term that does not depend on the
+  forecast. So for any two forecasts the daily difference QLIKE_A - QLIKE_B is identical in both forms: Dbar_m, D, the
+  bootstrap p and the G1 / G2 verdicts do not depend on the choice. **A5.1's % improvement (100 D / Bbar) does**, because
+  Bbar is a level; it stays defined on §8's form (unchanged).
+- (b) The §8 citation changes from "abstract + secondary" to (a), Prop. 1 / Prop. 4 / eq. (6), (24).
+- (c) The robustness result needs the proxy to be conditionally unbiased for the target. Our target is RV itself (§2),
+  so the forecasts are scored against the quantity they forecast; the result matters for reading the gain as a gain in
+  forecasting latent variance, which this study does not claim.
+
+Counts unchanged: models 4; tree settings 6 (within-model tuning); control draws 1,200; full-strategy variants 2.
+Confirmation set untouched.
