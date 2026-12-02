@@ -604,3 +604,26 @@ B2 steps over dropped days, §4 / 9.5). So B2's forecast is the planted conditio
 
 Counts unchanged: models 4; tree settings 6 (within-model tuning); control draws 1,000; full-strategy variants 2.
 Confirmation set untouched.
+
+### Amendment 10 — ladder extension (A10.1), 2026-12-02, after the controls run and before the real read
+
+Extension required by §11 ("If the ladder misses 90%, it is extended by amendment before the read"). Decided in the build
+chat (A10.1-a; user: as recommended). State when decided (b): controls run complete (1,000 paths, code `5382267`,
+calibration sha256 `3ca9622a...`, results `analysis/vol1/results/VOL1_controls_run.jsonl`): C-G1-null 0 / 200, C-G1-power
+200 / 200, C-G2-null 0 / 200 (all three bounds met); ladder pass rate 0% (Delta 0.10), 0% (0.20), 31.5% (0.40): no rung
+reached 90%. No real-run forecast exists; the real read has not started. Labels as above.
+
+**A10.1 (A10.1-a): one rung, Delta 0.80, then stop.** One more C-G2-ladder rung, Delta = 0.80 (the ladder's doubling),
+200 paths, G2 only, A8.1 form, everything else as A7. It is arm index 5, appended after the 1,000 paths on the **same**
+generator `default_rng(20261201)` (A7.7 order continues: the rerun re-simulates the 1,000 paths, checks their hashes,
+then simulates and runs the new 200); bootstrap seeds `[20261130, 5, path, 2]`. Detection bound = smallest Delta in
+{0.10, 0.20, 0.40, 0.80} with pass rate >= 90%; if 0.80 also misses, the bound is "unreached at 0.80" and **the ladder is
+not extended again**.
+- (c) 0.60 and 0.80 would locate the bound more finely; the difference does not change any decision of this study, so the
+  cheaper single rung is used. The stop rule keeps the extension from becoming an open search.
+- (c) What the run already shows (b, above): G2 has low power against this nonlinearity; on the real data a G2 fail will
+  mean only that no effect of this kind smaller than the bound could have been seen. Stated in the controls report.
+- Prediction (c), committed here: Delta 0.80 pass rate >= 90% (75%).
+
+Counts: control draws 1,000 + 200 = 1,200 (was 1,000); models 4; tree settings 6 (within-model tuning); full-strategy
+variants 2. Confirmation set untouched.
