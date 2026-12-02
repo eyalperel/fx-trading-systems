@@ -576,3 +576,31 @@ states; the pair is centred on b_d - Delta / 2 instead of b_d. The A7.3 guard fo
 
 Counts unchanged: models 4; tree settings 6 (within-model tuning); control draws 1,000; full-strategy variants 2.
 Confirmation set untouched.
+
+### Amendment 9 — C-G1-null's planted truth (A9.1), 2026-12-01, before any real RV is read by VOL1 code
+
+Correction of a control (§11: a control's method may be corrected by dated amendment before the real read). Replaces
+§11's C-G1-null planted truth (constant daily variance). Unchanged: the arm's gate (G1), 200 paths, the bound (pass count
+<= 18 of 200), 288 returns per day, the calendars, every model, rule, bootstrap and seed (A7.7 order: this arm draws one
+row's 288 returns at a time, as before). Decided in the build chat (A9.1-a; user: as recommended). State when decided (b):
+Amendments 7-8 committed (`aaa2f26`, `efe53ab`); simulator committed (`fdb4326`); control runner written in the
+workspace, not committed; **no real RV read by any VOL1 code**; nothing chosen from data. Labels as above.
+
+**A9.1 (A9.1-a): EWMA truth.** On a C-G1-null path each market's planted variance follows B2's recursion: sigma^2 = the
+market's dev mean RV (A7.5) up to and including its first available row; after each **available** row t,
+sigma^2 <- 0.94 sigma^2 + 0.06 RV(t) (lambda as §4); a `counts = 0` row gets the current sigma^2 and does not update it (as
+B2 steps over dropped days, §4 / 9.5). So B2's forecast is the planted conditional variance, apart from its seed
+(weight 0.94^k, 1.3e-27 at k = 1,000).
+- (b) Why §11's constant variance is not a null for G1, toy dry run 2026-12-01 (synthetic calendars, placeholder level,
+  about 1,500 forecast rows per market, 20 paths, block length stand-in 25): G1 passed 20 of 20, H better than the better
+  benchmark by 1.7-3.7% (median -2.9%); H's fitted slopes near 0. (c) Under constant variance the best forecast is the
+  constant; H estimates it from thousands of pooled days, B1 / B2 from about 22 / 30, so H has a real precision
+  advantage: the arm plants an effect for H, and would fail its bound for that reason.
+- (b) Same toy setup with the EWMA truth: 0 of 20 passes; H worse than the better benchmark (median +1.3%), lowest p 0.24;
+  better benchmark B2 on 19 of 20.
+- (c) As in C-G2-null (where H, the comparator, is the truth), the tested model is truly worse in this arm: both null arms
+  check that a gate does not pass when there is nothing to find; neither measures the exact 5% size at a tie. Stated in the
+  controls report. V2 (2-6%) is kept as committed and scored as is; a pass rate near 0% is expected (c).
+
+Counts unchanged: models 4; tree settings 6 (within-model tuning); control draws 1,000; full-strategy variants 2.
+Confirmation set untouched.
