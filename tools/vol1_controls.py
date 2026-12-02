@@ -1,8 +1,9 @@
-"""VOL1 step 4: control runner (criteria §11 + Amendments 7 aaa2f26, 8 efe53ab, 9) and the A7.5 calibration.
+"""VOL1 step 4: control runner (criteria §11 + Amendments 7 aaa2f26, 8 efe53ab, 9 03df99e, 10) and the A7.5 calibration.
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Run plan (A7.6, A7.7): arms in the order C-G1-null (index 0; EWMA truth, A9.1), log-HAR (1; shared by C-G1-power and C-G2-null), ladder
-Delta 0.10 / 0.20 / 0.40 (2, 3, 4); 200 paths each = 1,000 paths. The main process simulates EVERY path in this order from
+Delta 0.10 / 0.20 / 0.40 (2, 3, 4), then the A10.1 extension rung Delta 0.80 (5), appended on the same generator;
+200 paths each = 1,200 paths. The main process simulates EVERY path in this order from
 one default_rng(20261201) (A7.7), so the stream is the same however many workers run. Decision 8 (2026-12-01, user: as
 recommended): the pipeline of each path (H, T, align, bootstraps) runs in a pool of worker processes (xgboost keeps
 nthread = 1, A2.6); results are appended one JSON line per path, keyed (arm index, path), with a sha256 of the path's
@@ -38,7 +39,8 @@ CSV_SHA = {"EURUSD": "19abca9818af5b6a", "AUDUSD": "875548da8c567a47", "EURJPY":
 PATHS = 200                                            # §11: 200 draws per arm
 CTRL_DRAWS = 2000                                      # §11: 2,000 bootstrap draws inside controls (compute concession)
 NULL_MAX, RATE_MIN = 18, 0.90                          # §11 bounds: null pass count <= 18 of 200; power / ladder >= 90%
-PLAN = (("null", 0.0), ("har", 0.0)) + tuple(("ladder", d) for d in V.DELTAS)   # arm index = position (A7.7)
+EXT_DELTAS = (0.80,)                                   # A10.1: one extension rung, then the ladder stops
+PLAN = (("null", 0.0), ("har", 0.0)) + tuple(("ladder", d) for d in V.DELTAS + EXT_DELTAS)  # arm index = position
 NEEDS = {"null": ("G1",), "har": ("G1", "G2"), "ladder": ("G2",)}               # A7.6 / A7.9
 
 
@@ -179,7 +181,9 @@ def run(cal, params, header, out, workers, cfg, paths=PATHS):
         tasks.append(((ai, arm, delta, j, sha, s), cfg))
     ran = 0
     with open(out, "a", newline="\n") as f:
-        if workers <= 1:
+        if not tasks:
+            pass
+        elif workers <= 1:
             results = map(_worker, tasks)
             for rec in results:
                 f.write(json.dumps(rec) + "\n")
@@ -199,7 +203,8 @@ def run(cal, params, header, out, workers, cfg, paths=PATHS):
 # ---- summary vs the §11 bounds -------------------------------------------------------------------------------------
 def summary(out, paths=PATHS):
     """§11 + A7.6: C-G1-null G1 passes <= NULL_MAX; C-G1-power G1 rate >= RATE_MIN; C-G2-null G2 passes <= NULL_MAX;
-    ladder G2 rate per Delta, detection bound = smallest Delta with rate >= RATE_MIN. Requires every path present."""
+    ladder G2 rate per Delta (A10.1: 0.10, 0.20, 0.40, 0.80), detection bound = smallest Delta with rate >= RATE_MIN,
+    else None ("unreached at 0.80"). Requires every path present."""
     header, _ = read_done(out)
     with open(out) as f:
         recs = [json.loads(x) for x in f if x.strip()][1:]

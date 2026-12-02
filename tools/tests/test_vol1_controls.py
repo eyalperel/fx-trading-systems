@@ -33,16 +33,25 @@ class Plan(unittest.TestCase):
         got = [(ai, arm, d, j) for ai, arm, d, j, _ in C.simulate_all(cal, par, paths=2)]
         self.assertEqual(got, [(0, "null", 0.0, 0), (0, "null", 0.0, 1), (1, "har", 0.0, 0), (1, "har", 0.0, 1),
                                (2, "ladder", 0.1, 0), (2, "ladder", 0.1, 1), (3, "ladder", 0.2, 0),
-                               (3, "ladder", 0.2, 1), (4, "ladder", 0.4, 0), (4, "ladder", 0.4, 1)])
+                               (3, "ladder", 0.2, 1), (4, "ladder", 0.4, 0), (4, "ladder", 0.4, 1),
+                               (5, "ladder", 0.8, 0), (5, "ladder", 0.8, 1)])
         rng = np.random.default_rng(V.SIM_SEED)
         ref = [V.simulate_path(rng, cal, par, arm, d) for arm, d in C.PLAN for _ in range(2)]
         for (_, _, _, _, s), r in zip(C.simulate_all(cal, par, paths=2), ref):
             self.assertEqual(C.series_sha(s), C.series_sha(r))
 
-    def test_counts_match_spec(self):                         # A7.6: 5 arm entries x 200 = 1,000 paths
-        self.assertEqual(len(C.PLAN) * C.PATHS, 1000)
+    def test_counts_match_spec(self):                         # A7.6 + A10.1: 6 arm entries x 200 = 1,200 paths
+        self.assertEqual(len(C.PLAN) * C.PATHS, 1200)
         self.assertEqual(C.CTRL_DRAWS, 2000)
-        self.assertEqual([d for _, d in C.PLAN[2:]], [0.10, 0.20, 0.40])
+        self.assertEqual([d for _, d in C.PLAN[2:]], [0.10, 0.20, 0.40, 0.80])
+
+    def test_extension_keeps_first_1000(self):                # A10.1: the new rung is appended on the same generator
+        cal, par = small()
+        rng = np.random.default_rng(V.SIM_SEED)
+        ref = [C.series_sha(V.simulate_path(rng, cal, par, arm, d)) for arm, d in C.PLAN[:5] for _ in range(1)]
+        got = [C.series_sha(s) for *_, s in C.simulate_all(cal, par, paths=1)]
+        self.assertEqual(got[:5], ref)
+        self.assertEqual(len(got), 6)
 
     def test_boot_seed(self):                                 # A7.7: [20261130, arm, path, comparison]
         self.assertEqual(C.boot_seed(3, 17, "G2"), [20261130, 3, 17, 2])
@@ -65,7 +74,7 @@ class Run(unittest.TestCase):
 
     def test_run_resume_and_needs(self):
         ran, skipped = C.run(self.cal, self.par, self.h, self.out, 1, CFG, paths=2)
-        self.assertEqual((ran, skipped), (10, 0))
+        self.assertEqual((ran, skipped), (12, 0))
         recs = self.recs()[1:]
         for r in recs:                                        # A7.6 / A7.9: which comparisons each arm runs
             self.assertEqual("G1" in r, r["arm"] in ("null", "har"))
@@ -74,13 +83,14 @@ class Run(unittest.TestCase):
                 if g in r:
                     self.assertEqual(r[g]["seed"], C.boot_seed(r["ai"], r["path"], g))
                     self.assertEqual(r[g]["L"], 25)
-        self.assertEqual(C.run(self.cal, self.par, self.h, self.out, 1, CFG, paths=2), (0, 10))
+        self.assertEqual(C.run(self.cal, self.par, self.h, self.out, 1, CFG, paths=2), (0, 12))
+        self.assertEqual(C.run(self.cal, self.par, self.h, self.out, 3, CFG, paths=2), (0, 12))   # no pool, no line
         lines = open(self.out).read().splitlines()           # drop one finished path -> only it reruns
         with open(self.out, "w", newline="\n") as f:
             f.write("\n".join(lines[:4] + lines[5:]) + "\n")
-        self.assertEqual(C.run(self.cal, self.par, self.h, self.out, 1, CFG, paths=2), (1, 9))
+        self.assertEqual(C.run(self.cal, self.par, self.h, self.out, 1, CFG, paths=2), (1, 11))
         s = C.summary(self.out, paths=2)
-        self.assertEqual(set(s["ladder"]), {"0.1", "0.2", "0.4"})
+        self.assertEqual(set(s["ladder"]), {"0.1", "0.2", "0.4", "0.8"})
 
     def test_same_result_reproducible(self):                  # same inputs -> identical records
         C.run(self.cal, self.par, self.h, self.out, 1, CFG, paths=1)
@@ -137,7 +147,8 @@ class Summary(unittest.TestCase):
             recs.append(dict(ai=1, path=j, sha="x", G1=g(j < 9), G2=g(j < 2)))
             recs.append(dict(ai=2, path=j, sha="x", G2=g(j < 5)))
             recs.append(dict(ai=3, path=j, sha="x", G2=g(j < 9)))
-            recs.append(dict(ai=4, path=j, sha="x", G2=g(True)))
+            recs.append(dict(ai=4, path=j, sha="x", G2=g(j < 3)))
+            recs.append(dict(ai=5, path=j, sha="x", G2=g(True)))
         with open(out, "w") as f:
             f.write("\n".join(json.dumps(r) for r in recs) + "\n")
         s = C.summary(out, paths=n)
@@ -145,7 +156,7 @@ class Summary(unittest.TestCase):
         self.assertAlmostEqual(s["C_G1_power"]["rate"], 0.9)
         self.assertTrue(s["C_G1_power"]["ok"])
         self.assertEqual(s["C_G2_null"]["passes"], 2)
-        self.assertEqual(s["ladder"], {"0.1": 0.5, "0.2": 0.9, "0.4": 1.0})
+        self.assertEqual(s["ladder"], {"0.1": 0.5, "0.2": 0.9, "0.4": 0.3, "0.8": 1.0})
         self.assertEqual(s["detection_bound"], 0.2)
         d.cleanup()
 
