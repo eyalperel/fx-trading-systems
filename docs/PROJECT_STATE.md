@@ -1,6 +1,10 @@
 # Project State — fx-trading-systems
 
-**As of:** 2026-12-02 (**VOL1 step 4, controls PASS** (`aaa2f26` .. `058801c`): Amendments 7-10 (`aaa2f26` control readings,
+**As of:** 2026-12-02 (**VOL1 read 1: G1 PASS, G2 FAIL -> frozen H** (`a1ce942` .. `9ec5796`): log-HAR beats EWMA 0.94 by
+17.2% QLIKE on next-day RV, 4 of 4 dev markets, p < 1e-4; trees on HAR's inputs +3.2% worse (p 0.81); Amendments 11 (sources
+read) and 12 (T only after a G1 pass, one-run guards); one real run, every guard passed; tools 386 OK; write-up
+`docs/research/FINDINGS5_VOL1.md`; next: decision N9 (directional / NNFX re-open or not) and Stage D (freeze H, confirmation
+C1 on 5 USD majors); before that: **VOL1 step 4, controls PASS** (`aaa2f26` .. `058801c`): Amendments 7-10 (`aaa2f26` control readings,
 `efe53ab` ladder = shifted kink, `03df99e` C-G1-null = EWMA truth, `091a7b2` one extension rung); 1,200 control paths:
 C-G1-null 0 / 200, C-G1-power 200 / 200, C-G2-null 0 / 200, ladder detection bound Delta 0.80; tools 376 OK; no model run on
 real RV; next: Stage C, real-run predictions + the one real run (`HANDOFF_VOL1.md`); after the VOL1 read: decision N9,
@@ -182,7 +186,7 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   reversal side > 1.20 (blind). Cancellation check FAIL (FX; BTC not demonstrable): uninformative about opposite-sign regime
   effects (Amendment 3). (c) BTC H reversal / L trend at the 95.5th pct, stochvol row flags L: untested hypothesis, new data
   only. Summary: `docs/research/FINDINGS4_PREM3_VolRegime.md`.
-- **VOL1 (pre-registered 2026-11-30, `dc6daf1`; controls PASS 2026-12-02; no real-run result yet): next-day realized variance forecasting, 4 dev markets.** Target
+- **VOL1 (pre-registered 2026-11-30, `dc6daf1`; controls PASS 2026-12-02; **read 1 2026-12-02: G1 PASS, G2 FAIL -> frozen H**): next-day realized variance forecasting, 4 dev markets.** Target
   5-minute RV (FX 17:00 New York days, BTC UTC days); models B1 trailing-22 mean, B2 EWMA 0.94, H log-HAR, T boosted trees on
   HAR's inputs (pooled, per-market level; expanding window, 1,000 training days, yearly refit; inner 20% split, 6 settings);
   QLIKE; G1 (H vs better benchmark) then G2 (T vs H), one-sided 5%, circular block bootstrap (Politis-White, floor 22), >= 3 of
@@ -207,6 +211,11 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   comparison, p without +1. Amendment 4 (`d54f3fd`): mean F / RV = mean F / mean RV, pooled equal weight (scores V11).
   Amendment 5 (`649297c`): % improvement = 100 D / Bbar (scores V10). Amendment 6 (`f3d67f4`): arch 8.0.0 names the
   circular length column `circular`, not `b_cb` (the docs' descriptive name, taken by A3.5 without checking).
+  **Read 1 (2026-12-02, `9ec5796`):** pooled mean QLIKE B1 0.253, B2 0.234 (better benchmark), H 0.194, T 0.200. G1 H vs B2
+  -17.2% (per market -18.9 / -15.3 / -22.7 / -11.7% AUD/USD, BTC, EUR/JPY, EUR/USD), p < 1e-4, L 42, 4 of 4: PASS. G2 T vs H
+  +3.2% (T better on BTC only, AUD/USD +27%), p 0.81, L 111, 1 of 4: FAIL. Mean F / RV H 0.95 (BTC 0.88). Recomputed
+  independently (2.2e-15). Frozen system H; confirmation C1 next (Stage D). (c) A volatility forecast, not a trading result.
+  Summary: `docs/research/FINDINGS5_VOL1.md`.
 - **Ehlers' 2015 "pink noise"** measurement is brown noise (f⁻²).
 
 ---
@@ -585,8 +594,18 @@ file's first rows exactly.
    unreached" bucket; modal 0.20 missed). Two attempts stopped on Windows memory (15 and 8 workers), resumed with hash
    checks. (c) G1 works as designed; G2 has low power: a real-data G2 fail means only that no threshold effect smaller
    than about 0.80 could be seen. Calibration values published in the record (in-sample slopes sum 0.926). Record:
-   `analysis/vol1/VOL1_controls_run_prediction.md`. Control draws 1,200. **Next: Stage C** (read the 2 secondary sources,
+   `analysis/vol1/VOL1_controls_run_prediction.md`. Control draws 1,200. Stage C: done (below) (read the 2 secondary sources,
    real-run predictions + run record, the one real run: G1, then G2 if G1 passes).
+   **VOL1 Stage C, the real read (2026-12-02): G1 PASS, G2 FAIL -> frozen H.** Amendment 11 `a1ce942` (the 2 'secondary'
+   sources read: RiskMetrics 0.94 p. 97, chosen by RMSE on squared returns; Patton 2011 Prop. 1 / eq. 24, QLIKE = b = -2; (b)
+   QLIKE's two forms give identical D, p and verdicts, only A5.1's % depends on the form); Amendment 12 `23bcf3f` (A12.1 T fitted
+   only if G1 passes; A12.2 guards: CSV hashes, prediction record committed, no second run). Code `tools/vol1_real.py` + 10
+   tests `17b2734` (every guard and the A12.1 order seen to fail its test when disabled); tools 386 OK. Predictions
+   `f9b755d` (V7-V11 restated; added ones labelled made after the calibration values were seen). **Run 1** (64 s): G1 H vs B2
+   -17.2%, p < 1e-4, 4 of 4; G2 T vs H +3.2%, p 0.81, 1 of 4; results + scoring `9ec5796`. Scoring: V8, V9, V11 met; V7
+   met for G1 (L 42) / missed for G2 (L 111); V10 "within +-2%" missed; added 11 of 14 met (missed: G1 range -15 .. -3%,
+   L at the floor, B1 within 5% of B2). FINDINGS5 `docs/research/FINDINGS5_VOL1.md`. **Next: decision N9**, then Stage D
+   (freeze amendment, archive lists, download the 5 majors, C1 predictions, the one confirmation run).
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template
