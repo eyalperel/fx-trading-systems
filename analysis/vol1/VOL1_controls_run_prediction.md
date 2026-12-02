@@ -44,3 +44,34 @@ with rate >= 90%.
 - Either way the real run (Stage C) waits until the controls pass and its predictions are committed.
 
 ## Run (to be filled after the run)
+
+### Attempt 1 (2026-12-01, `--workers 15`): stopped, resource error
+
+A worker failed importing scipy: "DLL load failed ... The paging file is too small" (b): Windows ran out of virtual memory
+with 15 workers. No method error; the run stopped at the exception (A7.9). Rerun with 8 workers (the worker count is not
+part of any result, and finished paths are hash-checked on resume).
+
+### Attempt 2 (2026-12-01/02, `--workers 8`): complete
+
+`ran 1000, skipped (already done, hash checked) 0` (b). Results (b, from `VOL1_controls_run.jsonl` and `summary`):
+
+| Arm | Passes | Detail | §11 bound |
+|---|---|---|---|
+| C-G1-null (EWMA truth) | 0 / 200 | better benchmark B2 on 200; p >= 0.986; H worse by 0.5-1.7% | <= 18: met |
+| C-G1-power | 200 / 200 | H better by 18.7-23.8%; all 4 markets agree on every path | >= 90%: met |
+| C-G2-null | 0 / 200 | T worse by 0.9-5.2% (median 1.6%) | <= 18: met |
+| Ladder Delta 0.10 | 0 / 200 | | 90%: missed |
+| Ladder Delta 0.20 | 0 / 200 | | 90%: missed |
+| Ladder Delta 0.40 | 63 / 200 (31.5%) | pooled p < 0.05 on 39%; T's median gain 0.34%; T better on BTC 98% / EUR/JPY 96% / EUR/USD 48% / AUD/USD 21% of paths | 90%: missed |
+
+Other (b): block length median 22 (the floor) over all comparisons, minimum 22; A3.4 empty draws 0; T's choices over
+17,600 refits: depth 2 on 67%, median tree count 103.
+
+**Scoring.** Committed: V2 (2-6%) **missed** (0%; low, as A9.1 expected); V3 (>= 98%) met; V4 (0-4%) met; V5 pending the
+A10.1 rung (so far in the "0.40 or unreached" bucket, 30%; the modal 0.20 missed). Added here: no exception (85%)
+**missed** (attempt 1, memory); wall time not scored (not recorded); C-G1-null 0-4 met; B2 >= 190 met (200); C-G2-null
+0-8 met; rate rises with Delta met; median L 22-40 met (22); empty draws 0 met; the 3 bounds met (70%) met.
+
+**Branch taken:** the ladder missed 90% at every Delta -> Amendment 10 (A10.1): one rung Delta 0.80, then stop.
+- (c) G1 behaves as designed (null held, full power). G2 has low power against the planted nonlinearity: below a slope
+  gap of 0.40 it never passes.
