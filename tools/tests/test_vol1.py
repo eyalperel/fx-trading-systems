@@ -998,10 +998,40 @@ class Sim(unittest.TestCase):
         full = V.simulate_market(np.random.default_rng(5), np.ones(n, bool), 1e-5)
         cnt = np.ones(n, bool)
         cnt[[10, 40]] = False
+        part = V.simulate_market(np.random.default_rng(5), cnt, 1e-5)
+        np.testing.assert_array_equal(part, full)             # constant truth: every row drew its own 288 returns
         ymd = np.arange(20200101, 20200101 + n, dtype=np.int64)
         out = V.simulate_path(np.random.default_rng(5), {"EURUSD": (ymd, cnt)}, sim_par(), "null")["EURUSD"]
+        ew = V.simulate_market(np.random.default_rng(5), cnt, 1e-5, ewma=True)
         np.testing.assert_array_equal(out[0], ymd[cnt])
-        np.testing.assert_array_equal(out[1], full[cnt])     # same draws per row: the dropped rows were simulated
+        np.testing.assert_array_equal(out[1], ew[cnt])        # the null arm is the A9.1 EWMA truth, then available()
+
+    def test_ewma_truth_by_hand(self):                        # A9.1: update on available rows only, lambda 0.94
+        cnt = np.array([1, 1, 0, 1, 1], bool)
+        rv = V.simulate_market(np.random.default_rng(8), cnt, 2e-6, ewma=True)
+        z = np.random.default_rng(8).standard_normal((5, 288))
+        chi = (z ** 2).sum(axis=1) / 288
+        s2, exp = 2e-6, []
+        for i in range(5):
+            exp.append(s2 * chi[i])
+            if cnt[i]:
+                s2 = 0.94 * s2 + 0.06 * exp[-1]
+        np.testing.assert_allclose(rv, exp, rtol=1e-12)
+        self.assertAlmostEqual(rv[2] / chi[2], rv[3] / chi[3], delta=1e-18)   # dropped row 2 did not update sigma2
+
+    def test_b2_is_the_ewma_truth(self):                      # A9.1: B2's forecast = planted sigma2, apart from its seed
+        n = 1300
+        cnt = np.ones(n, bool)
+        cnt[[100, 700]] = False
+        rv = V.simulate_market(np.random.default_rng(12), cnt, 5e-6, ewma=True)
+        z = np.random.default_rng(12).standard_normal((n, 288))
+        sig2 = rv / ((z ** 2).sum(axis=1) / 288)
+        f = V.b2_forecast(rv[cnt])
+        np.testing.assert_allclose(f[1000:], sig2[cnt][1000:], rtol=1e-9)
+
+    def test_ewma_and_har_exclusive(self):
+        with self.assertRaises(ValueError):
+            V.simulate_market(np.random.default_rng(0), np.ones(30, bool), 1e-5, dict(a=0, b=SIM_B, s2=0.1), ewma=True)
 
     def test_start_rows_at_mean(self):                        # A7.3: rows before 22 available rows: sigma2 = mean_rv
         n, mrv = 80, 3e-6

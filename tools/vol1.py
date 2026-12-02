@@ -3,7 +3,7 @@
 (order 2: series, HAR inputs, B1, B2, H, expanding window, QLIKE, T, F-b confirmation path); loss, bootstrap and controls
 are added later (orders 3-4). Amendment 2 (28fc387): model clarifications A2.1-A2.6. Step 3 (loss,
 §9 rule, §10 bootstrap) follows Amendment 3 (26c4fb5, A3.1-A3.6) and Amendment 4 (d54f3fd, A4.1).
-Step 4 (controls, §11) follows Amendment 7 (aaa2f26, A7.1-A7.9) and Amendment 8 (A8.1, the ladder's form).
+Step 4 (controls, §11) follows Amendment 7 (aaa2f26, A7.1-A7.9) Amendment 8 (A8.1, the ladder's form) and Amendment 9 (A9.1, C-G1-null = EWMA truth).
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / Amendment 1 item):
@@ -799,9 +799,10 @@ def confirm_forecasts(dev_fits, series, model, freeze_hash=None, first_k=FIRST_K
 
 
 # ==== CONTROLS (handoff step 4; criteria §11 + Amendment 7, aaa2f26) ==================================================
-# ---- step 4.1: simulator on the real calendars (A7.1-A7.4, A7.8, A8.1) ----------------------------------------------------
+# ---- step 4.1: simulator on the real calendars (A7.1-A7.4, A7.8, A8.1, A9.1) ----------------------------------------------------
 SIM_SEED = 20261201            # §11: default_rng(20261201), consumed in the A7.7 order (arms, paths, markets, rows)
-ARMS = ("null", "har", "ladder")   # A7.6: C-G1-null; log-HAR shared by C-G1-power and C-G2-null; C-G2-ladder (per Delta)
+ARMS = ("null", "har", "ladder")   # A7.6: C-G1-null (EWMA truth, A9.1); log-HAR shared by C-G1-power and C-G2-null;
+                                   # C-G2-ladder (per Delta, A8.1)
 DELTAS = (0.10, 0.20, 0.40)    # §11 C-G2-ladder; a judgement relative to typical daily slopes, not sourced (§11)
 
 
@@ -828,11 +829,14 @@ def check_stationary(b):
         raise ValueError(f"planted log-HAR not stationary: slope sum {s:.4f} >= 1")
 
 
-def simulate_market(rng, counts, mean_rv, har=None, delta=0.0, c=None):
+def simulate_market(rng, counts, mean_rv, har=None, delta=0.0, c=None, ewma=False):
     """One market, one path: RV for EVERY calendar row (A7.1: counts = 0 rows included; available() drops them later).
     A7.2: a row with planted variance sigma2 gets 288 independent N(0, sigma2 / 288) returns; RV = sum of squares,
     computed as sigma2 x (sum of 288 squared standard normals) / 288.
-    har=None: C-G1-null, sigma2 = mean_rv on every row; draws one (n, 288) block = rows in order, 288 returns each.
+    har=None, ewma=False: constant sigma2 = mean_rv on every row (A7.2 building block; tests only since A9.1).
+    har=None, ewma=True: A9.1 C-G1-null, B2's recursion as the truth: sigma2 = mean_rv up to the first available row;
+    after each AVAILABLE row t, sigma2 <- LAMBDA sigma2 + (1 - LAMBDA) RV(t); a counts = 0 row gets the current sigma2
+    and does not update it. Both draw one (n, 288) block = rows in order, 288 returns each (A7.7).
     har=dict(a, b, s2): A7.3 log-HAR, draws one (n, 289) block = rows in order, [e, 288 returns] each (A7.7 order).
     A row with >= W_M available rows before it: ln sigma2 = a + b_d' x_d + b_w x_w + b_m x_m + e, e = sqrt(s2) z,
     x from the AVAILABLE simulated RV before it, as har_rows defines them; otherwise sigma2 = mean_rv (A7.3 start; its e
@@ -845,7 +849,17 @@ def simulate_market(rng, counts, mean_rv, har=None, delta=0.0, c=None):
         raise ValueError(f"mean_rv = {mean_rv}")
     if har is None:
         z = rng.standard_normal((n, N_INT))
-        return mean_rv * np.einsum("ij,ij->i", z, z) / N_INT
+        chi = np.einsum("ij,ij->i", z, z) / N_INT
+        if not ewma:
+            return mean_rv * chi
+        rv, s2 = np.empty(n), float(mean_rv)
+        for i in range(n):
+            rv[i] = s2 * chi[i]
+            if counts[i]:
+                s2 = LAMBDA * s2 + (1.0 - LAMBDA) * rv[i]
+        return rv
+    if ewma:
+        raise ValueError("ewma and har are exclusive")
     b = np.asarray(har["b"], dtype=float)
     check_stationary(b)
     if delta != 0.0 and c is None:
@@ -886,7 +900,7 @@ def simulate_path(rng, calendars, params, arm, delta=0.0):
         ymd, counts = calendars[m]
         har = None if arm == "null" else dict(a=params["a"][m], b=params["b"], s2=params["s2"])
         c = params["c"][m] if arm == "ladder" else None
-        rv = simulate_market(rng, counts, params["mean_rv"][m], har, delta, c)
+        rv = simulate_market(rng, counts, params["mean_rv"][m], har, delta, c, ewma=(arm == "null"))
         out[m] = available(ymd, counts, rv)
     return out
 
