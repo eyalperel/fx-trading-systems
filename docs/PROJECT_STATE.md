@@ -3,7 +3,7 @@
 **As of:** 2026-12-02 (**VOL1 C1 PASS: H confirmed on 5 held-out USD majors** (`d636862` .. C1 run): frozen H (run-1 fits,
 F-b levels) beats EWMA by 16.2% QLIKE on GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD, 5 of 5, p < 1e-4; Amendments 13 (freeze),
 14 (data sources), 15 (conflicting repeated M1 records); one confirmation run, every guard passed; tools 409 OK; VOL1 closed
-(`docs/research/FINDINGS5_VOL1.md`); next: merge to `main`, then decision N9; before that: **VOL1 read 1: G1 PASS, G2 FAIL -> frozen H** (`a1ce942` .. `9ec5796`): log-HAR beats EWMA 0.94 by
+(`docs/research/FINDINGS5_VOL1.md`); merged; **N9: (a) packaged as the portfolio piece** (`docs/research/VOL1_SUMMARY.md`); next: decision N10; before that: **VOL1 read 1: G1 PASS, G2 FAIL -> frozen H** (`a1ce942` .. `9ec5796`): log-HAR beats EWMA 0.94 by
 17.2% QLIKE on next-day RV, 4 of 4 dev markets, p < 1e-4; trees on HAR's inputs +3.2% worse (p 0.81); Amendments 11 (sources
 read) and 12 (T only after a G1 pass, one-run guards); one real run, every guard passed; tools 386 OK; write-up
 `docs/research/FINDINGS5_VOL1.md`; next: decision N9 (directional / NNFX re-open or not) and Stage D (freeze H, confirmation
@@ -621,7 +621,15 @@ file's first rows exactly.
    2 complete (6,331 days per main major, NZD/USD 3,630; `8ed9166`). C1 code `a288034` (+7 tests, every guard and the
    A13.4 rule seen to fail when disabled); predictions `85f463b`; **run: H vs B2 -16.2%, p < 1e-4, L 27, 5 of 5: PASS**;
    V12 and 11 of 11 added predictions met; recomputed independently (2.2e-15). Tools 409 OK. Confirmation runs 1 (USD
-   majors; crosses, XAU, XAG, WTI untouched). **Next: merge `vol1-rv-forecast` to `main`, then decision N9.**
+   majors; crosses, XAU, XAG, WTI untouched). Merged to `main` (`4429b60`).
+   **Decision N9 (2026-12-02, user: as recommended): (a) package VOL1 as the portfolio piece; the next premise is a
+   separate decision (N10).** Options not taken now: (b) re-open NNFX price-timing with H as the sizing / stop input
+   (c: H only reshapes the risk of an edge that exists; none found); (c) a premium-bearing strategy using H, FX carry with
+   volatility scaling the leading N10 candidate, gated by a data check (historical swap / rate series, §1.4); (d) a new
+   dev set for price-timing. Packaging: `docs/research/VOL1_SUMMARY.md`, figures (`analysis/vol1/make_figures.py`, from
+   the committed CSVs, checked against the run JSONs), README status + Research section; `.gitattributes` keeps
+   `analysis/vol1/results/**` byte-exact (b: the Windows checkout of `main` had rewritten them with CRLF, so their sha256
+   no longer matched the records). **Next: decision N10.**
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template

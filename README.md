@@ -5,25 +5,29 @@ indicators**, and the **NNFX (No Nonsense Forex)** framework.
 
 **Goal:** profitable, walk-forward validated trading systems.
 
-> **Where this stands.** This is a **DSP filter library**. Each indicator is implemented in
-> Light-C and measured — frequency response, lag, bandwidth — on multiple assets using the
-> same parameters throughout. An indicator is described by what it does, not by what its
-> source article says it detects.
+> **Where this stands (2026-12).** Everything here is run under one rule set: criteria written and committed before a
+> test, a development / confirmation split, controls that show what a test can detect, and every guard seen to fire.
 >
-> **No strategy has been backtested yet.** Everything here is indicator-level.
+> - **Confirmed result:** a HAR model forecasts next-day volatility (FX and BTC) **16-17% better** than the RiskMetrics EWMA, on 4
+>   development markets and on 5 held-out USD majors run once after the model was frozen (**VOL1**, see
+>   [Research](#research) and [`docs/research/VOL1_SUMMARY.md`](docs/research/VOL1_SUMMARY.md)).
+> - **Negative results, kept:** two NNFX strategies and all 6 verified-library C1 readings showed no edge over random timing on
+>   the D1 FX development pairs, and premise tests found no directional memory on any development market (FX D1, BTC H4),
+>   overall or within volatility regimes. Price-timing research on this development set is stopped.
 
 ---
 
 ## Current Status
 
-**Phase 2 — Indicator Deep Dive**
+- ✅ Ehlers / NNFX indicator library: slot indicators verified against their source articles (Zorro harness)
+- ✅ NNFX template in Zorro, checked trade by trade against an independent Python engine
+- ✅ Strategy reads (PERF1, PERF2), random-timing nulls, C1 screens, premise tests PREM1-PREM3: no directional edge
+- ✅ **VOL1: volatility forecaster confirmed on held-out markets** (2026-12-02)
+- ⏳ Next: decide the next premise (one where a volatility forecast adds value); current state in
+  [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md)
 
-- ✅ 22 indicators implemented and measured (+ 1 documented FAIL)
-- ✅ Two strategy baselines locked; both C1 slots locked
-- ⚠️ **Both C2 slots open** — decided at strategy level, see [Strategy Decisions](#strategy-decisions)
-- 🔄 In progress: finish the library — remaining C2 candidates, ATR, exit logic
-- ⏳ Next: **Backtesting Bootcamp** — first strategy-level results
-- ⏳ Then: strategy assembly, ML integration, live deployment
+> Sections below on indicator evaluation and strategy decisions describe the earlier, indicator-level phase; the
+> research records in `docs/research/` are current.
 
 ---
 
@@ -208,6 +212,21 @@ revisited.
 ---
 
 ## Research
+
+### Volatility forecasting (VOL1): confirmed on held-out markets
+
+Does yesterday's, last week's and last month's realized variance (a HAR model) forecast tomorrow's better than the
+standard EWMA? Pre-registered, with controls run first and a one-shot confirmation on 5 USD majors that were not
+downloaded until the model was frozen:
+
+![HAR vs EWMA by market](docs/research/figures/vol1_fig1_gain_by_market.png)
+
+HAR wins on all 9 markets: -17.2% QLIKE on development, -16.2% on the held-out majors (p < 1e-4 both). Boosted trees on
+the same inputs did not improve on it. It is a forecasting component, not a trading result. Design, results and limits:
+[`docs/research/VOL1_SUMMARY.md`](docs/research/VOL1_SUMMARY.md); full record
+[`docs/research/FINDINGS5_VOL1.md`](docs/research/FINDINGS5_VOL1.md).
+
+### Earlier: the cycle premise
 
 **Testing the cycle premise.** Most of Ehlers' work assumes price contains a repeating cycle
 worth extracting. That assumption was tested rather than accepted.
