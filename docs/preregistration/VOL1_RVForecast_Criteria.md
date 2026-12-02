@@ -691,3 +691,50 @@ Each guard has a unit test that plants the failure and sees it fire.
 
 Counts unchanged: models 4; tree settings 6 (within-model tuning); control draws 1,200; full-strategy variants 2.
 Confirmation set untouched.
+
+### Amendment 13 — FREEZE: system H (A13.1-A13.5), 2026-12-02, after the dev read and before any confirmation data exist on disk
+
+The dated freeze amendment of §12. Fixes what is frozen and the readings §12 leaves open for C1. No dev rule, model or
+result changes. Decided in the build chat (Decision: Stage D before N9; A13.1-a .. A13.5-a; user: as recommended). State
+when decided (b): real run 1 complete and committed (`9ec5796`: G1 PASS, G2 FAIL -> frozen H, §13); FINDINGS5 `cee77d5`;
+**no file of GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD on disk** (A1, §15; to be re-checked at item 18); `FREEZE_HASH`
+is `None`. Labels as above.
+
+**A13.1 (A13.1-a): what is frozen.** System H exactly as run 1 used it: the 22 yearly pooled log-HAR fits (years
+2005-2026: slopes b, dev intercepts a, s^2) **read from `analysis/vol1/results/VOL1_real_run.json`** (`9ec5796`, sha256
+`5a2e582440b8ae40863d78f82f80f0a8f61e193532557eb6df91fba897418555`; a mismatch stops the confirmation run), not refitted.
+Unchanged code paths: `har_rows` (inputs), `forecast_H` (F = exp(a + b.x + s^2 / 2)), `confirm_level` (§12 F-b: each
+confirmation market's intercept = mean(y - b.x) over its own rows with t1 before 1 January of the forecast year), `align`,
+`qlike`, §9 / §10 as A3 / A5 / A6. T is not frozen (G2 failed; C2 does not run).
+- (b) Reading the stored fits and refitting give the same numbers (the run-1 check reproduced the 2020 fit exactly);
+  reading them removes any dependence on the dev CSVs at confirmation time.
+- A confirmation forecast year with no stored dev fit (before 2005 or after 2026) stops the run (`confirm_forecasts`
+  raises); (c) not expected: forecasts start after each major's own first 1,000 available days.
+
+**A13.2 (A13.2-a): the freeze hash.** `FREEZE_HASH` = the commit that adds this amendment. A commit cannot contain its own
+hash, so it is written into `tools/vol1.py` by the **next** commit (code only: the constant, `FX_YEARS` for the majors per
+A13.3, and the test that asserted `FREEZE_HASH is None`, replaced by one asserting the recorded value). Every confirmation
+call passes that hash (`check_market`); the guard tests keep planting a wrong or missing hash and seeing it fire.
+
+**A13.3 (A13.3-a): confirmation data.** Item 18: the Zorro free M1 packages' file lists are checked first; if fewer than 4
+of the 5 majors are present, K-b is revisited by amendment before any download (§12). Then every year file present for
+each major is used (as the dev pairs: "files on disk"), built by the unchanged data layer (§3, Amendment 1: 17:00 New York
+days, 9.5 coverage, 9.8 guards, G0-a). The data report and the RV CSVs' sha256 are committed before C1's predictions; the
+C1 run checks those hashes (as A12.2 guard 1).
+
+**A13.4 (A13.4-a): the C1 comparison.** As §12 / 11c: B1, B2 computed on the confirmation markets; the better benchmark
+chosen on confirmation data by A3.2; C1 = H (F-b) vs it; A3.1 rows (forecasts from each major's day 1,001); D pooled with
+equal weights over the markets; circular block bootstrap over the union of dates, **10,000 draws, fresh
+`default_rng(20261130)`**, L = max(22, ceil(Politis-White circular)); pass iff p < 0.05 and Dbar_m < 0 on **>= 4 of 5**.
+- Reading fixed now: a major present in the files but with **fewer than 1,001 available days** has no forecast row and is
+  left out of C1. **If 4 majors remain, the pass needs Dbar_m < 0 on 4 of 4** (the same count of agreeing markets as
+  "4 of 5"; (c) applying §9's 3 of 4 would loosen the confirmation bar after the dev read). Fewer than 4 usable majors:
+  no C1 run; K-b revisited by amendment.
+
+**A13.5 (A13.5-a): the one confirmation run.** Same guards as A12.2: C1 predictions committed (tracked, unmodified) before
+the run; the frozen-fit JSON and the confirmation CSV hashes checked; output must not exist (no second run). One run,
+reported whichever way (§12). Outcome mapping (§13, 11c): **C1 passes** -> H recorded "confirmed on 5 held-out majors";
+**C1 fails** -> recorded "H's dev gain did not confirm"; nothing is refitted or retried either way.
+
+Counts unchanged: models 4 (frozen: H); real dev runs 1; control draws 1,200; full-strategy variants 2. Confirmation set:
+**first planned use opens with item 18**; still untouched at this commit.
