@@ -249,12 +249,14 @@ def build(market, history, btc_dir, freeze_hash=None):
         rep.update(files=nf, klines=int(len(ot)))
         iv = btc_intervals(ot, c, rep)
     else:
-        lr = {}
-        m1 = D.load_m1(history, stem=market, years=FX_YEARS[market], report=lr)
+        lr, conf = {}, []
+        m1 = D.load_m1(history, stem=market, years=FX_YEARS[market], report=lr, conflicts=conf)
         rep.update(load_m1=lr)
         iv = fx_intervals(m1, rep)
         rep["fval"] = fval_summary(m1)
     rows = daily_rv(iv)
+    if market != "BTCUSDT":
+        rep["conflicts"] = check_conflicts(m1, conf, rows)          # Amendment 15 (A15.1)
     miss, miss_hol = missing_days(iv)
     rep.update(
         intervals=int(len(iv["E"])), days_built=len(rows), days_counted=sum(r["counts"] for r in rows),
@@ -267,6 +269,31 @@ def build(market, history, btc_dir, freeze_hash=None):
     for r in rows:
         r["ymd"] = ymd(iv, r["day"])
     return rows, rep
+
+
+def check_conflicts(m1, conf, rows):
+    """Amendment 15 (A15.1): `m1` keeps the first record of each repeated minute; `conf` lists repeats that differ from it
+    (r1_data.load_m1 conflicts=). Rebuild the daily table with every conflicting repeat substituted (o, h, l, c; close
+    clipped into its high-low range as load_m1 does) and require each day's counts and rv to be bitwise identical to `rows`;
+    otherwise ValueError (the build stops). Returns the conflicts for the data report (time UTC, kept and repeat OHLC)."""
+    if not conf:
+        return []
+    alt = m1.copy()
+    out = []
+    for c in conf:
+        k = c["pos"]
+        out.append(dict(utc=str(D.ole_to_dt(c["t"]))[:19], kept=[float(alt[f][k]) for f in "ohlc"],
+                        repeat=[c[f] for f in "ohlc"]))
+        for f in "ohlc":
+            alt[f][k] = c[f]
+        alt["c"][k] = min(max(alt["c"][k], alt["l"][k]), alt["h"][k])
+    alt_rows = daily_rv(fx_intervals(alt))
+    a = [(r["day"], r["counts"], r["rv"]) for r in rows]
+    b = [(r["day"], r["counts"], r["rv"]) for r in alt_rows]
+    if len(a) != len(b) or any(x[0] != y[0] or x[1] != y[1] or not (x[2] == y[2] or (x[2] != x[2] and y[2] != y[2]))
+                               for x, y in zip(a, b)):
+        raise ValueError(f"A15.1: a conflicting repeated record changes RV ({len(conf)} conflicts); build stopped")
+    return out
 
 
 COLS = ("ymd", "n_seg", "n_int", "priced", "counts", "rv", "ref", "ref_age_h", "gap_across")

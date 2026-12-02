@@ -33,13 +33,15 @@ def dt_to_ole(d):
     return (d - OLE0).total_seconds() / 86400.0
 
 
-def load_m1(history, stem="EURUSD", years=range(2005, 2027), report=None):
+def load_m1(history, stem="EURUSD", years=range(2005, 2027), report=None, conflicts=None):
     """All records of <history>/<stem>_<year>.t6, oldest first (t = OLE days, UTC), repeated records removed.
 
     (b) 2026-11-23: the EUR/USD files repeat the last 1-2 minutes of every 300-record chunk (download overlap):
     ~1,200 records per year step back in time (to 2017) or repeat a stamp (from 2018). A record is kept only if its
     time is later than every earlier record's; every dropped record must equal, field for field, the kept record
-    with the same time (ValueError otherwise). report (dict, optional) receives the counts."""
+    with the same time (ValueError otherwise). report (dict, optional) receives the counts.
+    conflicts (list, optional; VOL1 Amendment 15): if given, a repeat that differs from its kept record does not raise;
+    each is appended as dict(t, pos = index in the returned array, o, h, l, c of the repeat). Default: raise."""
     parts = []
     for y in years:
         fn = os.path.join(history, f"{stem}_{y}.t6")
@@ -57,7 +59,11 @@ def load_m1(history, stem="EURUSD", years=range(2005, 2027), report=None):
     for f in ("h", "l", "o", "c"):
         same &= kept[f][pos] == drop[f]
     if not np.all(same):
-        raise ValueError(f"{int((~same).sum())} repeated records differ from the kept record with the same time")
+        if conflicts is None or not np.all(kept["t"][pos] == drop["t"]):   # a repeat with no same-time kept record always raises
+            raise ValueError(f"{int((~same).sum())} repeated records differ from the kept record with the same time")
+        for j in np.nonzero(~same)[0]:
+            conflicts.append(dict(t=float(drop["t"][j]), pos=int(pos[j]), o=float(drop["o"][j]), h=float(drop["h"][j]),
+                                  l=float(drop["l"][j]), c=float(drop["c"][j])))
     # R1 Amendment 1 (b, R1a run 1): a record whose close lies outside its own high-low range has the close clipped
     # into it (Good Friday 2007, 15:57: close 1.33759 > high 1.33749; Zorro's bar close = 1.33749). 3 such records.
     kept = kept.copy()
