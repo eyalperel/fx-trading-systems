@@ -22,3 +22,12 @@ Labels: (a) source states, (b) measurable, (c) inference. All predictions below 
   predictions (A13.3).
 
 ## Run (to be filled after the run)
+
+### Attempt 1 (2026-12-02, data at `c2c98c9`): stopped by a guard
+
+Printed (b): `GBPUSD: days 6331, counted 6327, dropped 4, stale 0, folded 1, missing 3, 20020102..20260529`; then USD/JPY
+stopped in `r1_data.load_m1`: "2 repeated records differ from the kept record with the same time". No report or CSV was
+written (the command writes after all markets). Diagnosis over all 5 majors' raw records (no RV): 6 conflicting repeats
+of ~111,000 (USD/JPY 2, USD/CHF 2, USD/CAD 1, NZD/USD 1, GBP/USD 0), 2 of them in the close. Decided: Amendment 15
+(A15.1: keep the first; the build must show every day's RV identical with the other record). Scoring: "no guard raises"
+(75%) **missed**; GBP/USD days 6,331 (6,280-6,360) met, dropped 4 (0-12) met; the rest unscored until attempt 2.

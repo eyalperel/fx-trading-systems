@@ -768,3 +768,26 @@ files never overwritten); each member is CRC-checked while read (zipfile), writt
 `tools/tests/test_zip_list_remote.py` (missing / extra year, existing destination, corrupt member, short range read).
 
 Counts unchanged. Confirmation set: files listed, no price read at this commit.
+
+### Amendment 15 — conflicting repeated M1 records (A15.1), 2026-12-02, after confirmation data attempt 1 stopped and before any confirmation RV is read
+
+Found at item 19 (b): the data build stopped on USD/JPY (`r1_data.load_m1`: "2 repeated records differ from the kept record
+with the same time"); GBP/USD had built (days only printed). A record check over the 5 majors' raw M1 files (no RV
+computed): of about 111,000 repeated records dropped, **6 conflict** with the kept record of the same minute: USD/JPY
+2016-08-31 00:46 (open only), 2016-09-02 01:54 (high and close, 103.381 vs 103.380); USD/CHF 2020-01-14 23:22,
+2022-06-28 03:03; USD/CAD 2016-07-28 00:46 (none in the close); NZD/USD 2016-09-02 01:52 (close). GBP/USD 0. The dev
+pairs had none (their builds passed the same check). Decided in the build chat (A15.1-a; user: as recommended). Labels as
+above.
+
+**A15.1 (A15.1-a): keep the first, and require the choice not to matter.** For VOL1's data build only, a conflicting
+repeat no longer stops `load_m1`; the record the existing order keeps (the first with that time) is used and every conflict
+is listed in the data report (time, both records). **Guard:** the build recomputes the market's daily table with every
+conflicting repeat substituted for its kept record (same close clipping as `load_m1`) and requires every day's `counts` and
+`rv` to be **bitwise identical**; any difference stops the build. `load_m1`'s default (raise) is unchanged for every other
+tool. The guard's test plants a conflict in a close at an interval end and sees it fire.
+- (b) RV uses only each 5-minute interval's last close (9.3, A1.3); a conflict in open / high / low, or in a close that is
+  not the last record of its interval, cannot change RV.
+- (c) Alternatives not taken: treating the minute as missing (changes data for no gain), averaging (a price neither record
+  holds).
+
+Counts unchanged. Confirmation set: raw records inspected for the 6 conflicts only; no RV read.
