@@ -97,6 +97,9 @@ gap ~0.80 or more was present, not that trees can never help.
   then the data build (A15: 6 conflicting repeated M1 records of ~111,000, accepted only because every day's RV was
   bitwise identical with the other record), then predictions, then one run. Recomputed independently (2.2e-15).
 - (b) Each major's level comes from its own past only (F-b); the slopes and s^2 are the dev fits of that year.
+- (b) Descriptive, after the reads (not a pre-registered test; `analysis/vol1/make_figures.py`, figure 2): H has the
+  lower daily loss on 55-65% of days in every market; the 5 best days give 14-46% of a market's total gain (USD/CHF
+  2015-01-15 alone 35%; other large shared days 2016-06-24, 2019-01-03, 2020-03-09). The gain is broad, with visible steps.
 - (c) Dev -17.2% vs confirmation -16.2%, every market on the same side: the gain carries over to unseen markets almost
   intact, as expected for a 4-coefficient pooled model.
 

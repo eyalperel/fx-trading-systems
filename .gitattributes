@@ -1,0 +1,2 @@
+# VOL1 result files are hashed in the run records: keep them byte-exact (no CRLF conversion on Windows checkout)
+analysis/vol1/results/** -text
