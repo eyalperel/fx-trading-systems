@@ -41,7 +41,11 @@ DAY_S = 86400                  # s
 N_INT = DAY_S // STEP          # 288 intervals per day / per segment (9.5, A1.6)
 MAX_REF_AGE = 96 * 3600        # s, A1.1: convention, not sourced
 OLE_UNIX = 25569               # OLE day number of 1970-01-01
-FX_YEARS = {"EURUSD": range(2005, 2027), "AUDUSD": range(2002, 2027), "EURJPY": range(2010, 2027)}  # files on disk
+FX_YEARS = {"EURUSD": range(2005, 2027), "AUDUSD": range(2002, 2027), "EURJPY": range(2010, 2027),   # files on disk
+            # confirmation majors (Amendment 13 A13.3, 14): year files in the Zorro free packages (item 18 file lists,
+            # analysis/vol1/VOL1_majors_filelists.txt); NZD/USD has no 2023 / 2024 file (A14.2: rules unchanged)
+            "GBPUSD": range(2002, 2027), "USDJPY": range(2002, 2027), "USDCHF": range(2002, 2027),
+            "USDCAD": range(2002, 2027), "NZDUSD": tuple(range(2010, 2023)) + (2025, 2026)}
 BTC_GLOB = "BTCUSDT-5m-*.zip"
 MARKETS = ("EURUSD", "AUDUSD", "EURJPY", "BTCUSDT")
 
@@ -744,7 +748,8 @@ def gates(al, pw=None, draws=BOOT_DRAWS):
 
 # ---- confirmation path, F-b (§12) behind the freeze-hash guard -------------------------------------------------------
 CONFIRMATION = ("GBPUSD", "USDJPY", "USDCHF", "USDCAD", "NZDUSD")   # §12 K-b; data not on disk until the freeze (D-a)
-FREEZE_HASH = None             # §12: set ONLY by the dated freeze amendment (the freeze commit hash); None = not frozen
+FREEZE_HASH = "d636862e0156e5eec71a01e761b547a0f14cdf45"   # §12 + Amendment 13 (A13.2): the freeze commit (system H);
+                                                           # set by the commit after it, never otherwise
 
 
 def check_market(market, freeze_hash=None):
@@ -912,12 +917,13 @@ def main(argv=None):
     d.add_argument("--history", default="C:/Zorro/History")
     d.add_argument("--btc", default="data/crypto/binance_btcusdt_5m")
     d.add_argument("--out", default="analysis/vol1/results")
-    d.add_argument("--markets", nargs="+", default=list(MARKETS), choices=MARKETS)
+    d.add_argument("--markets", nargs="+", default=list(MARKETS), choices=MARKETS + CONFIRMATION)
+    d.add_argument("--freeze-hash", default=None, help="required for a confirmation market (§12, A13.2)")
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
     report = {}
     for m in a.markets:
-        rows, rep = build(m, a.history, a.btc)
+        rows, rep = build(m, a.history, a.btc, freeze_hash=a.freeze_hash)
         rep["csv_sha256"] = write_rows(rows, os.path.join(a.out, f"VOL1_RV_{m}.csv"))
         report[m] = rep
         print(f"{m}: days {rep['days_built']}, counted {rep['days_counted']}, dropped {rep['days_dropped_9_5']}, "

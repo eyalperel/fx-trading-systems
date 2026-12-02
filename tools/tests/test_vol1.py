@@ -3,6 +3,7 @@ import datetime as dt
 import math
 import os
 import sys
+import tempfile
 import unittest
 
 import numpy as np
@@ -856,15 +857,17 @@ class Trees(unittest.TestCase):
 
 # ---- §12 confirmation path F-b and the freeze-hash guard ----------------------------------------------------------------
 class FakeFreeze:
-    """Context manager: pretend a freeze hash is recorded (tests only); always restores None."""
+    """Context manager: pretend a given freeze hash (or None = not frozen) is recorded (tests only); always restores the
+    recorded value."""
     def __init__(self, h):
         self.h = h
 
     def __enter__(self):
+        self.saved = V.FREEZE_HASH
         V.FREEZE_HASH = self.h
 
     def __exit__(self, *a):
-        V.FREEZE_HASH = None
+        V.FREEZE_HASH = self.saved
 
 
 class Confirmation(unittest.TestCase):
@@ -880,17 +883,30 @@ class Confirmation(unittest.TestCase):
             rv[1500] *= 1e3
         return {"GBPUSD": (ymd_days(start, 2000), rv)}
 
-    def test_no_freeze_recorded(self):                        # changes only with the dated freeze amendment (§12)
-        self.assertIsNone(V.FREEZE_HASH)
+    def test_freeze_recorded(self):                           # Amendment 13 (A13.2): the freeze commit, set once
+        self.assertEqual(V.FREEZE_HASH, "d636862e0156e5eec71a01e761b547a0f14cdf45")
         self.assertEqual(V.CONFIRMATION, ("GBPUSD", "USDJPY", "USDCHF", "USDCAD", "NZDUSD"))
 
     def test_guard_fires_without_freeze(self):                # planted call, every major, with or without a hash
-        for m in V.CONFIRMATION:
-            for h in (None, self.H):
+        for rec in (None, V.FREEZE_HASH):                     # not frozen; frozen but the caller passes no / a wrong hash
+            with FakeFreeze(rec):
+                for m in V.CONFIRMATION:
+                    for h in (None, self.H):
+                        with self.assertRaises(PermissionError):
+                            V.build(m, "no/such/dir", "no/such/dir", freeze_hash=h)   # refused before any file
                 with self.assertRaises(PermissionError):
-                    V.build(m, "no/such/dir", "no/such/dir", freeze_hash=h)   # refused before any file is touched
-        with self.assertRaises(PermissionError):
-            V.confirm_forecasts(self.dev(), self.conf(), "H", freeze_hash=self.H)
+                    V.confirm_forecasts(self.dev(), self.conf(), "H", freeze_hash=self.H)
+
+    def test_data_cli_needs_hash(self):                       # A13.2: the data command refuses a major without the hash
+        for args in (["--markets", "GBPUSD"], ["--markets", "NZDUSD", "--freeze-hash", self.H]):
+            with tempfile.TemporaryDirectory() as d:
+                with self.assertRaises(PermissionError):
+                    V.main(["data", "--history", "no/such/dir", "--out", d] + args)
+
+    def test_major_years(self):                               # A13.3 / A14.2: item 18 file lists
+        self.assertEqual(list(V.FX_YEARS["GBPUSD"]), list(range(2002, 2027)))
+        self.assertEqual(list(V.FX_YEARS["NZDUSD"]), list(range(2010, 2023)) + [2025, 2026])
+        self.assertTrue(set(V.CONFIRMATION) <= set(V.FX_YEARS))
 
     def test_guard_wrong_hash_and_dev_markets(self):
         with FakeFreeze(self.H):
