@@ -738,3 +738,33 @@ reported whichever way (§12). Outcome mapping (§13, 11c): **C1 passes** -> H r
 
 Counts unchanged: models 4 (frozen: H); real dev runs 1; control draws 1,200; full-strategy variants 2. Confirmation set:
 **first planned use opens with item 18**; still untouched at this commit.
+
+### Amendment 14 — confirmation data: sources, NZD/USD gap, extraction (A14.1-A14.3), 2026-12-02, before any confirmation price is on disk
+
+Readings A13.3 leaves open, found in the item-18 file lists (`analysis/vol1/VOL1_majors_filelists.txt`, read by
+`tools/zip_list_remote.py` from the archives' central directories only: member names, sizes, dates; no price read). No
+rule of §3, §9, §10 or Amendment 13 changes. Decided in the build chat (A14.1-a, A14.2-a, A14.3; user: as recommended).
+State (b): freeze `d636862`; 5 of 5 majors present; GBP/USD, USD/JPY, USD/CHF, USD/CAD 2002-2026 in the main packages
+(`history_2002/2010/2020.zip`); NZD/USD only in Forex-28 (`history_28.zip`): 2010-2022, 2025, 2026 (2026 file 420 kB);
+USD/CHF and USD/CAD 2020 also in Forex-28 with other sizes (11,808,768 / 11,848,096 vs 11,820,064 / 11,873,152 bytes,
+dated 2025-06-08 vs 2021-01-25). Labels as above.
+
+**A14.1 (A14.1-a): one source per market.** GBP/USD, USD/JPY, USD/CHF, USD/CAD from the main packages only; NZD/USD from
+Forex-28 only. The Forex-28 copies of USDCHF_2020 / USDCAD_2020 are not used and not read. (c) Keeps one export per
+market, as for the dev pairs EUR/USD and AUD/USD (main packages); the newer copies may be re-exports, which would splice
+two exports into one series.
+
+**A14.2 (A14.2-a): NZD/USD's 2023-2024 gap: rules unchanged.** The missing days are listed by the data layer (9.8);
+the first day after the gap has no first return if its reference price is older than 96 h (A1.1); HAR inputs use the last
+available days (9.5), so the first forecasts after the gap use 2022 levels; those rows stay in C1 (A3.1: no row dropped).
+(c) NZD/USD keeps more than 1,001 available days (A13.4); restarting the inputs after the gap would be a new rule made for
+one confirmation market after its file list was seen.
+
+**A14.3: extraction.** `python tools/zip_list_remote.py extract --dest C:/Zorro/History --manifest
+analysis/vol1/VOL1_majors_manifest.csv`: HTTP Range reads of the 115 selected members only (4 x 25 + 15); before any write
+it checks that each major's selected years equal `vol1.FX_YEARS` exactly once and that no destination file exists (dev
+files never overwritten); each member is CRC-checked while read (zipfile), written to `.part`, then renamed; the manifest
+(file, archive, member, bytes, zip date, sha256) is committed before the data layer runs. Guards seen to fire in
+`tools/tests/test_zip_list_remote.py` (missing / extra year, existing destination, corrupt member, short range read).
+
+Counts unchanged. Confirmation set: files listed, no price read at this commit.
