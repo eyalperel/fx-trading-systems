@@ -1,6 +1,11 @@
 # Project State — fx-trading-systems
 
-**As of:** 2026-12-01 (**VOL1 step 3, loss / G1-G2 rule / bootstrap PASS** (unit tests only, `ed265e9` .. `8a86a3c`): A3.1
+**As of:** 2026-12-02 (**VOL1 step 4, controls PASS** (`aaa2f26` .. `058801c`): Amendments 7-10 (`aaa2f26` control readings,
+`efe53ab` ladder = shifted kink, `03df99e` C-G1-null = EWMA truth, `091a7b2` one extension rung); 1,200 control paths:
+C-G1-null 0 / 200, C-G1-power 200 / 200, C-G2-null 0 / 200, ladder detection bound Delta 0.80; tools 376 OK; no model run on
+real RV; next: Stage C, real-run predictions + the one real run (`HANDOFF_VOL1.md`); after the VOL1 read: decision N9,
+whether and on which premise to re-open directional / NNFX work (user, 2026-12-01: move fast, no resources on an approach
+that is not profitable); before that: **VOL1 step 3, loss / G1-G2 rule / bootstrap PASS** (unit tests only, `ed265e9` .. `8a86a3c`): A3.1
 forecast rows + daily QLIKE, mean F / RV (A4.1), better benchmark, D and % improvement (A3.2, A5.1), decide (3 of 4 / 4 of
 5), circular block bootstrap over dates (A3.3-A3.6; arch column `circular`, A6.1), gates G1 -> G2; VOL1 Amendments 3-6
 (`26c4fb5`, `d54f3fd`, `649297c`, `f3d67f4`); tools 346 OK; no model run on real data; next: VOL1 step 4 (controls, §11),
@@ -177,7 +182,7 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   reversal side > 1.20 (blind). Cancellation check FAIL (FX; BTC not demonstrable): uninformative about opposite-sign regime
   effects (Amendment 3). (c) BTC H reversal / L trend at the 95.5th pct, stochvol row flags L: untested hypothesis, new data
   only. Summary: `docs/research/FINDINGS4_PREM3_VolRegime.md`.
-- **VOL1 (pre-registered 2026-11-30, `dc6daf1`; no result yet): next-day realized variance forecasting, 4 dev markets.** Target
+- **VOL1 (pre-registered 2026-11-30, `dc6daf1`; controls PASS 2026-12-02; no real-run result yet): next-day realized variance forecasting, 4 dev markets.** Target
   5-minute RV (FX 17:00 New York days, BTC UTC days); models B1 trailing-22 mean, B2 EWMA 0.94, H log-HAR, T boosted trees on
   HAR's inputs (pooled, per-market level; expanding window, 1,000 training days, yearly refit; inner 20% split, 6 settings);
   QLIKE; G1 (H vs better benchmark) then G2 (T vs H), one-sided 5%, circular block bootstrap (Politis-White, floor 22), >= 3 of
@@ -565,8 +570,23 @@ file's first rows exactly.
    fire (each disabled in turn, its test fails): A3.1 missing F and mismatched rows, floor 22, A3.4 empty-draw count, last-
    block length. First 3.3 suite run: 2 arch tests failed (`KeyError: 'b_cb'`; prediction 346 OK at 85%: **missed**); arch
    8.0.0 returns columns `stationary`, `circular`: Amendment 6 `f3d67f4` (A6.1, label only, rule unchanged), then 346 OK.
-   Tools 346 OK. No model run on real data. **Next: step 4** (controls, §11: simulator on the real calendars, runtime
-   estimate (D), control runner, controls run vs V2-V5), then predictions + the one real run.
+   Tools 346 OK. No model run on real data. Step 4: done (below).
+   **VOL1 step 4, controls (2026-12-01/02): PASS.** Readings §11 leaves open decided before the code (user: as recommended):
+   Amendment 7 `aaa2f26` (A7.1-A7.9: real calendars with dropped rows simulated then removed, 288 normal returns per day,
+   log-HAR inputs from simulated available RV, independent markets, calibration written unread, 1,000 paths with log-HAR
+   shared by C-G1-power / C-G2-null, per-path bootstrap seeds, ladder threshold = real training median, pass = §9 rule).
+   Found while building, each decided before any real RV was read: Amendment 8 `efe53ab` (A8.1: §11's ladder explodes or
+   depends on RV units; shifted kink, slope b_d above c_m, b_d - Delta at or below); Amendment 9 `03df99e` (A9.1: constant
+   variance is not a null for G1, H wins 20 / 20 toy paths by estimation precision; EWMA truth, B2 = planted variance).
+   Simulator `fdb4326`; timing (D) one path 68 s, T 98% of it; Decision 8: local, parallel workers, resumable with per-path
+   hashes; runner + calibration `5382267`; calibration `3928660`. Run: C-G1-null 0 / 200 (V2 2-6% missed low, as A9.1
+   expected), C-G1-power 200 / 200 (V3 met), C-G2-null 0 / 200 (V4 met), ladder 0% / 0% / 31.5% at Delta 0.10 / 0.20 / 0.40;
+   Amendment 10 `091a7b2` (A10.1: one rung 0.80, then stop) -> 99.5%, **detection bound Delta 0.80** (V5: "0.40 or
+   unreached" bucket; modal 0.20 missed). Two attempts stopped on Windows memory (15 and 8 workers), resumed with hash
+   checks. (c) G1 works as designed; G2 has low power: a real-data G2 fail means only that no threshold effect smaller
+   than about 0.80 could be seen. Calibration values published in the record (in-sample slopes sum 0.926). Record:
+   `analysis/vol1/VOL1_controls_run_prediction.md`. Control draws 1,200. **Next: Stage C** (read the 2 secondary sources,
+   real-run predictions + run record, the one real run: G1, then G2 if G1 passes).
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template

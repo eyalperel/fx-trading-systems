@@ -75,3 +75,43 @@ A10.1 rung (so far in the "0.40 or unreached" bucket, 30%; the modal 0.20 missed
 **Branch taken:** the ladder missed 90% at every Delta -> Amendment 10 (A10.1): one rung Delta 0.80, then stop.
 - (c) G1 behaves as designed (null held, full power). G2 has low power against the planted nonlinearity: below a slope
   gap of 0.40 it never passes.
+
+### Attempts 3-4 (2026-12-02): the A10.1 rung, Delta 0.80
+
+Code `058801c`, Amendment 10 `091a7b2`. Attempt 3 (`--workers 8`): 168 of 200 paths finished, then a worker failed with
+"XGBoostError: bad allocation" (b): out of memory again, no method error. Attempt 4 (`--workers 4`): `ran 32, skipped
+(already done, hash checked) 1168` (b): every saved path re-simulated to its recorded hash.
+
+| Arm | Passes | Detail | Bound |
+|---|---|---|---|
+| Ladder Delta 0.80 | 199 / 200 (99.5%) | T better by 1.3-5.3% (median 3.3%); max p 0.285; agreement 4 of 4 on 183 paths, 3 of 4 on 17; T better on AUD/USD 93%, EUR/USD 98.5%, BTC and EUR/JPY 100% of paths | 90%: met |
+
+**Detection bound (b): Delta 0.80** (`summary`: `detection_bound 0.8`). A10.1 prediction (>= 90%, 75%): met. V5
+(0.20 50% / 0.10 20% / 0.40 or unreached 30%): the bound lies beyond the original ladder, so the "0.40 or unreached"
+bucket (30%); the modal call 0.20 **missed**. Totals (b): 1,200 paths, 1,200 unique records, A3.4 empty draws 0.
+
+## Step 4 controls: PASS
+
+All three §11 bounds met on the first full run (C-G1-null 0 / 200, C-G1-power 200 / 200, C-G2-null 0 / 200); detection
+bound Delta 0.80 after the one extension rung A10.1. Results `analysis/vol1/results/VOL1_controls_run.jsonl` (1 header +
+1,200 lines).
+
+### Calibration values (A7.5), published here, first read 2026-12-02 after the controls finished
+
+(b) From `VOL1_controls_calibration.json` (sha256 `3ca9622a122acb1c...`): pooled HAR on 19,292 rows, slopes b_d 0.3776,
+b_w 0.2734, b_m 0.2750 (sum 0.926, so the A7.3 guard could not fire), s^2 0.2709; intercepts AUD/USD -0.790, BTC -0.676,
+EUR/JPY -0.836, EUR/USD -0.839; dev mean RV AUD/USD 6.47e-5, BTC 1.60e-3, EUR/JPY 4.63e-5, EUR/USD 3.36e-5; A7.8
+thresholds c_m (median ln RV, first 1,000 days) AUD/USD -10.016, BTC -6.793, EUR/JPY -9.765, EUR/USD -10.608.
+- (c) These are an in-sample full-dev fit, not a forecast; they say nothing about G1 / G2 on the real data. Every real-run
+  prediction made from now on is made after seeing them, and says so.
+
+### What the controls show, and their limits
+
+- (b) G1: no false pass when B2 is the truth; full power against the calibrated log-HAR (H better by 19-24%).
+- (b) G2: no false pass when H is the truth; T needs a slope gap of about 0.80 to pass reliably (0.40: 31.5%; 0.20: 0%).
+  (c) On the real data a G2 fail means only that no threshold effect of this kind smaller than about 0.80 could be seen.
+- (c) Limits: in both null arms the comparator is the truth, so the tested model is truly worse; the arms check that a
+  gate does not pass when there is nothing to find, not the exact 5% size at a tie (A9.1). Markets were simulated
+  independently (A7.4), so the date bootstrap's handling of common shocks is not tested. Block length sat at the floor 22
+  in most comparisons (median 22).
+- Count (b): control draws 1,200 (1,000 + 200, A10.1); full-strategy variants 2; confirmation set untouched.
