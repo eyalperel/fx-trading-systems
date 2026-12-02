@@ -1,6 +1,31 @@
 # Project State — fx-trading-systems
 
-**As of:** 2026-11-30 (**PREM3 read 1: no flag** (FX M 1.35 vs bar 3.09; BTC M 2.92 vs 3.25, H reversal / L trend pattern
+**As of:** 2026-12-02 (**VOL1 C1 PASS: H confirmed on 5 held-out USD majors** (`d636862` .. C1 run): frozen H (run-1 fits,
+F-b levels) beats EWMA by 16.2% QLIKE on GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD, 5 of 5, p < 1e-4; Amendments 13 (freeze),
+14 (data sources), 15 (conflicting repeated M1 records); one confirmation run, every guard passed; tools 409 OK; VOL1 closed
+(`docs/research/FINDINGS5_VOL1.md`); next: merge to `main`, then decision N9; before that: **VOL1 read 1: G1 PASS, G2 FAIL -> frozen H** (`a1ce942` .. `9ec5796`): log-HAR beats EWMA 0.94 by
+17.2% QLIKE on next-day RV, 4 of 4 dev markets, p < 1e-4; trees on HAR's inputs +3.2% worse (p 0.81); Amendments 11 (sources
+read) and 12 (T only after a G1 pass, one-run guards); one real run, every guard passed; tools 386 OK; write-up
+`docs/research/FINDINGS5_VOL1.md`; next: decision N9 (directional / NNFX re-open or not) and Stage D (freeze H, confirmation
+C1 on 5 USD majors); before that: **VOL1 step 4, controls PASS** (`aaa2f26` .. `058801c`): Amendments 7-10 (`aaa2f26` control readings,
+`efe53ab` ladder = shifted kink, `03df99e` C-G1-null = EWMA truth, `091a7b2` one extension rung); 1,200 control paths:
+C-G1-null 0 / 200, C-G1-power 200 / 200, C-G2-null 0 / 200, ladder detection bound Delta 0.80; tools 376 OK; no model run on
+real RV; next: Stage C, real-run predictions + the one real run (`HANDOFF_VOL1.md`); after the VOL1 read: decision N9,
+whether and on which premise to re-open directional / NNFX work (user, 2026-12-01: move fast, no resources on an approach
+that is not profitable); before that: **VOL1 step 3, loss / G1-G2 rule / bootstrap PASS** (unit tests only, `ed265e9` .. `8a86a3c`): A3.1
+forecast rows + daily QLIKE, mean F / RV (A4.1), better benchmark, D and % improvement (A3.2, A5.1), decide (3 of 4 / 4 of
+5), circular block bootstrap over dates (A3.3-A3.6; arch column `circular`, A6.1), gates G1 -> G2; VOL1 Amendments 3-6
+(`26c4fb5`, `d54f3fd`, `649297c`, `f3d67f4`); tools 346 OK; no model run on real data; next: VOL1 step 4 (controls, §11),
+then the one real run (`HANDOFF_VOL1.md`); before that: **VOL1 step 2, models PASS** (unit tests only, `475fcf1` .. `42bfefb`): B1, B2, H, T, yearly refit,
+QLIKE, F-b confirmation path behind the freeze-hash guard (seen to fire); VOL1 Amendment 2 (`28fc387`, A2.1-A2.6, model
+clarifications); tools 327 OK; no model run on real data; next: VOL1 step 3 (loss, G1 / G2, bootstrap), then step 4
+(controls), then the one real run (`HANDOFF_VOL1.md`); before that: **VOL1 data layer PASS** (data run 2, `02ac18b`): daily 5-minute RV on the 4 dev markets, every
+guard held; VOL1 Amendment 1 (`f67addc`, clarifications Q1-Q4 + 9.6); `r1_data` New York offset table fixed (`9898c08`, AUD/USD
+2002); next: VOL1 step 2, models (`HANDOFF_VOL1.md`); before that: 2026-11-30 **Decision N8: V, volatility forecasting component; VOL1 pre-registered** (`dc6daf1`, branch
+`vol1-rv-forecast`): does HAR-RV beat simple benchmarks at forecasting next-day 5-minute realized variance on the 4 dev
+markets (G1), and do boosted trees on HAR's inputs beat HAR (G2)? Winner frozen, confirmed on 5 held-out USD majors (first
+planned use of the confirmation set; data downloaded only after the freeze, D-a); BTC 5m data recorded (`30ba95b`); next:
+build `tools/vol1.py`, data layer first (fresh session, `HANDOFF_VOL1.md`); before that: **PREM3 read 1: no flag** (FX M 1.35 vs bar 3.09; BTC M 2.92 vs 3.25, H reversal / L trend pattern
 short of the bar, kept as an untested hypothesis for new data); **S: price-timing research stops on this dev set**
 (`docs/research/FINDINGS4_PREM3_VolRegime.md`); next: Decision N8 (direction outside price-timing); before that: 2026-11-28
 **Decision N7: V1, PREM3** = PREM1/PREM2's variance-ratio test conditioned on volatility regime, 4 dev
@@ -78,6 +103,8 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
 - Data: EUR/USD, AUD/USD, EUR/JPY M1 (Zorro free packages, `C:/Zorro/History`); **BTC/USD H4 = Binance spot BTCUSDT 4h**
   2017-08 .. 2026-10 (`data/crypto/binance_btcusdt_4h/`, git-ignored; manifest + checks `docs/research/Data_BTCUSDT_H4_Binance.md`,
   2026-11-27). The August Kaggle BTC file and the Darwinex D1 files are superseded
+  **BTCUSDT 5m** 2017-08 .. 2026-10 for VOL1 (`data/crypto/binance_btcusdt_5m/`, 966,793 bars, 33 gaps, 241 off-grid bars
+  2018-02-09/10; `docs/research/Data_BTCUSDT_5m_Binance.md`, 2026-11-30)
 - `docs/ZORRO_LIGHTC_GOTCHAS.md` — platform reference, keep
 - `analysis/null_tests/` — seeded surrogate harness (bootstrap, fGn, IAAFT, stoch-vol)
 - Sources: 102 Ehlers TASC articles; *Cybernetic Analysis* (2004); 24 PDFs in project
@@ -162,6 +189,38 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   reversal side > 1.20 (blind). Cancellation check FAIL (FX; BTC not demonstrable): uninformative about opposite-sign regime
   effects (Amendment 3). (c) BTC H reversal / L trend at the 95.5th pct, stochvol row flags L: untested hypothesis, new data
   only. Summary: `docs/research/FINDINGS4_PREM3_VolRegime.md`.
+- **VOL1 (pre-registered 2026-11-30, `dc6daf1`; controls PASS 2026-12-02; **read 1 2026-12-02: G1 PASS, G2 FAIL -> frozen H; C1 2026-12-02: PASS, H confirmed**): next-day realized variance forecasting, 4 dev markets.** Target
+  5-minute RV (FX 17:00 New York days, BTC UTC days); models B1 trailing-22 mean, B2 EWMA 0.94, H log-HAR, T boosted trees on
+  HAR's inputs (pooled, per-market level; expanding window, 1,000 training days, yearly refit; inner 20% split, 6 settings);
+  QLIKE; G1 (H vs better benchmark) then G2 (T vs H), one-sided 5%, circular block bootstrap (Politis-White, floor 22), >= 3 of
+  4 markets; controls first (null / power / ladder Delta 0.10-0.40). Confirmation: GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD
+  with each year's dev-only fit (F-b), >= 4 of 5, one run. Predictions V1-V12 (G1 pass 85%, G2 pass 15%).
+  **Data layer 2026-12-01 (run 2 PASS, `02ac18b`):** days built 5,551 / 6,331 / 4,149 / 3,363 (EUR/USD, AUD/USD, EUR/JPY,
+  BTC), dropped by 9.5: 4 / 6 / 3 / 1. Amendment 1 (`f67addc`): Q1-b first return only from a price <= 96 h old (convention);
+  Q2-c / Q3-s weekend-dated records left out before holiday folding; Q3-a intervals (S, S + 5 min]; 9.6 prices ask per the
+  manual, not verified; Q4-a folded day = n x 288 intervals. Guard G0-a: a counted day with RV = 0 stops the build (did not
+  fire). (b) Every folded day was dropped by 9.5 (7 of 7); AUD/USD / EUR/JPY print exactly at Sunday 17:00 (575 / 312 records,
+  left out). Record `analysis/vol1/VOL1_data_run1_prediction.md` (run 1 FAIL: guard fired on the r1_data defect below).
+  **Models 2026-12-01 (step 2, unit tests only; `475fcf1` .. `42bfefb`):** B1, B2, H, T in `tools/vol1.py`, expanding window
+  with yearly refit, F-b path; no forecast on real data. Amendment 2 (`28fc387`): A2.1 a HAR row needs 22 earlier available
+  days; T-1a inner validation cut by whole target dates; T-2a a market with no inner-training rows is left out of validation
+  scoring (expected: BTC at the 2018 / 2019 refits); T-3a early-stopping QLIKE uses each round's validation-residual variance;
+  T-4a that variance centred, n - 1, no bias term; T-5a seed 20261130, 1 thread, ties to the earliest round / first setting.
+  (b) xgboost's `evals_result` keeps ~6 digits: the stopping curve is recorded at full precision instead (`12ea500`).
+  **Loss, rule, bootstrap 2026-12-01 (step 3, unit tests only; `ed265e9` .. `8a86a3c`):** Amendment 3 (`26c4fb5`): A3.1 one
+  row set per market (k >= 1,000), a missing / non-positive F stops the run; A3.2 better benchmark by the equal-weight mean
+  over markets (tie -> B1); A3.3 resample over the union of forecast dates; A3.4 a draw with a market lacking dates counts
+  against A (predicted 0); A3.5 L = max(22, ceil(PW)) per comparison; A3.6 own numpy draws, fresh default_rng(20261130) per
+  comparison, p without +1. Amendment 4 (`d54f3fd`): mean F / RV = mean F / mean RV, pooled equal weight (scores V11).
+  Amendment 5 (`649297c`): % improvement = 100 D / Bbar (scores V10). Amendment 6 (`f3d67f4`): arch 8.0.0 names the
+  circular length column `circular`, not `b_cb` (the docs' descriptive name, taken by A3.5 without checking).
+  **Read 1 (2026-12-02, `9ec5796`):** pooled mean QLIKE B1 0.253, B2 0.234 (better benchmark), H 0.194, T 0.200. G1 H vs B2
+  -17.2% (per market -18.9 / -15.3 / -22.7 / -11.7% AUD/USD, BTC, EUR/JPY, EUR/USD), p < 1e-4, L 42, 4 of 4: PASS. G2 T vs H
+  +3.2% (T better on BTC only, AUD/USD +27%), p 0.81, L 111, 1 of 4: FAIL. Mean F / RV H 0.95 (BTC 0.88). Recomputed
+  independently (2.2e-15). Frozen system H (Amendment 13, `d636862`). **C1 (2026-12-02): PASS**: frozen H vs B2 on the 5
+  USD majors -16.2% (-20.4 / -18.4 / -14.6 / -12.2 / -13.9% GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD), p < 1e-4, L 27,
+  5 of 5. (c) A volatility forecast, not a trading result.
+  Summary: `docs/research/FINDINGS5_VOL1.md`.
 - **Ehlers' 2015 "pink noise"** measurement is brown noise (f⁻²).
 
 ---
@@ -186,6 +245,7 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
 | — | `.gitignore` line 13 `Results/` (meant for Zorro's folder) also matches every lowercase `results/` folder, because git runs with `core.ignorecase = true` (b, found 2026-11-24): template checker outputs (S4, P5, P6, R1a-d) were never committed; harness results were force-added | Records cited by the criteria docs existed only on disk. Force-added 2026-11-24 (PERF1 report + template results). **Resolved 2026-11-27** (branch `housekeeping-gitignore-config`): `/History/`, `/Log/`, `/Results/` anchored to the repo root; lowercase `results/` files no longer ignored (checked with `core.ignorecase = true`; no ignored file became visible) |
 | — | Intermittent test errors (`test_cli` MemoryError in Claude Code's shell, ×2; once 4/144 ERRORs in Git Bash, cause not captured) | CLAUDE.md §8 now requires tracebacks + rerun; watch |
 | — | `docs/indicators/SuperSmoother_Notes.md`: SS3 sections dated before 2026-11-16 describe the superseded hybrid (Key Finding 2, coefficients, SS3 table rows, SS3 Period column) | Flagged by a notice in the file; not re-measured for the corrected SS3 |
+| — | `r1_data.ny_local` offset table started 2003-01-01: earlier stamps took index -1 = the last offset (EST, Nov 2027), so AUD/USD 2002 EDT records were dated one hour off (b, VOL1 data run 1) | **Resolved 2026-12-01** (`9898c08`): table from 1999, `ny_local` raises outside it. (c) Tools that read AUD/USD bars before 2003 had the shift; their traded / checked spans start 2007: not re-run |
 | — | The `PI` macro is 3.14159 in Zorro 3.11 (b, `Include/trading.h:25`); used library-wide | Tiny: ~1e-6 bars of lag, ~1e-8 in filter output (gotchas 9d.2). **Decided 2026-11-06 (HARNESS_DESIGN D3): keep `PI`**; each spec records the gap in its tolerance floor |
 
 **Inference:** given that every test script reviewed so far could not fail, the
@@ -495,6 +555,73 @@ file's first rows exactly.
    (read with limited claims); **read 1 `cb4dd0a`: no flag -> S**; FINDINGS4. **Next: Decision N8** (planning chat, one
    decision at a time): a direction outside price-timing on this dev set. Kept untested, new data only: BTC H reversal /
    L trend (PREM3); BTC reversal after > 3 sd 4h moves (PREM2). Confirmation set untouched; full-strategy variants 2.
+   **Decision N8 (2026-11-30, user: as recommended): V**, a volatility forecasting component (not price-timing): options V
+   (chosen), N (new dev markets for price-timing), F (forward data for the 2 kept BTC hypotheses), X (carry / cross-sectional,
+   clashes with the split), P (portfolio consolidation). Reason (c): volatility is the one property that persists on all 4 dev
+   markets; first study designed to reach the confirmation set; a component, not a P&L system. **VOL1 pre-registered**
+   (`docs/preregistration/VOL1_RVForecast_Criteria.md`, `dc6daf1`; points 1-12 + D-a, each as recommended; citations sourced,
+   2 kept 'secondary'). Availability: xgboost 3.1.3, arch 8.0.0 (Politis-White) present; confirmation majors not on disk, by
+   design downloaded only after the freeze (D-a). BTC 5m downloaded and checked (`30ba95b`). **Next: build `tools/vol1.py` +
+   tests, data layer first** (9.1-9.8 guards), then models, bootstrap, controls; reviewed before any run.
+   **VOL1 step 1, data layer (2026-11-30/12-01):** Amendment 1 `f67addc` (Q1-b, Q2-c, Q3-a + Q3-s, 9.6 record, Q4-a; user: as
+   recommended on each); `tools/vol1.py` data layer + 20 tests, guard G0-a, predictions (`d3143bf`); data run 1 FAIL (AUD/USD:
+   "interval outside its segment" = `r1_data` offset table from 2003, fixed `9898c08` + 5 tests; 2 Windows-only `test_prem3`
+   errors fixed test-side `9a8f68b`; tools 285 OK); **data run 2 PASS** (`02ac18b`, outputs committed). **Next: step 2, models**
+   (B1, B2, H, T, yearly refit, back-transform, F-b path behind the freeze hash; QLIKE / EWMA-by-hand / leakage U-checks).
+   **VOL1 step 2, models (2026-12-01): PASS on unit tests.** Commits 2.1 `475fcf1` (RV series, 9.5 skip, HAR inputs), 2.2
+   `316b004` (B1, B2), 2.3 `feb24b9` (H pooled OLS), 2.4 `be20aa7` (expanding window, leakage seen to fire), Amendment 2
+   `28fc387` (T-1a .. T-5a + A2.1; user: as recommended on each), 2.5 `0c9860b` (QLIKE, tuning pieces), 2.6 `12ea500` (T
+   xgboost; first run 2 errors: the curve-vs-reprediction guard caught xgboost's rounded `evals_result`, fixed before
+   commit), 2.7 `42bfefb` (F-b + freeze-hash guard, seen to fire; guard tests fail with the guard disabled). Tools 327 OK.
+   V1 (U-checks pass first time, 80%): **met, with a note**: every §11 U-check passed on its first run except T's leakage
+   test, which errored on the precision bug above, not on leakage. Decided: no model run on real data before steps 3-4
+   (the first real run is the decisive one). Step 3: done (below).
+   **VOL1 step 3, loss / rule / bootstrap (2026-12-01): PASS on unit tests.** Readings §8-§10 leave open decided one at a
+   time and committed before the code (user: as recommended on each): Amendment 3 `26c4fb5` (A3.1-A3.6), Amendment 4
+   `d54f3fd` (A4.1, found while writing 3.1: V11 scoring), Amendment 5 `649297c` (A5.1, V10 scoring). Commits 3.1 `ed265e9`
+   (`align`, `mean_ratio`; 5 tests), 3.2 `8d18737` (`mean_qlike`, `better_benchmark`, `compare`, `decide`; 3 tests), 3.3
+   `8a86a3c` (`pooled_diff`, `block_length`, `cbb_indices`, `boot_stats`, `bootstrap_p`, `gates`; 11 tests). Guards seen to
+   fire (each disabled in turn, its test fails): A3.1 missing F and mismatched rows, floor 22, A3.4 empty-draw count, last-
+   block length. First 3.3 suite run: 2 arch tests failed (`KeyError: 'b_cb'`; prediction 346 OK at 85%: **missed**); arch
+   8.0.0 returns columns `stationary`, `circular`: Amendment 6 `f3d67f4` (A6.1, label only, rule unchanged), then 346 OK.
+   Tools 346 OK. No model run on real data. Step 4: done (below).
+   **VOL1 step 4, controls (2026-12-01/02): PASS.** Readings §11 leaves open decided before the code (user: as recommended):
+   Amendment 7 `aaa2f26` (A7.1-A7.9: real calendars with dropped rows simulated then removed, 288 normal returns per day,
+   log-HAR inputs from simulated available RV, independent markets, calibration written unread, 1,000 paths with log-HAR
+   shared by C-G1-power / C-G2-null, per-path bootstrap seeds, ladder threshold = real training median, pass = §9 rule).
+   Found while building, each decided before any real RV was read: Amendment 8 `efe53ab` (A8.1: §11's ladder explodes or
+   depends on RV units; shifted kink, slope b_d above c_m, b_d - Delta at or below); Amendment 9 `03df99e` (A9.1: constant
+   variance is not a null for G1, H wins 20 / 20 toy paths by estimation precision; EWMA truth, B2 = planted variance).
+   Simulator `fdb4326`; timing (D) one path 68 s, T 98% of it; Decision 8: local, parallel workers, resumable with per-path
+   hashes; runner + calibration `5382267`; calibration `3928660`. Run: C-G1-null 0 / 200 (V2 2-6% missed low, as A9.1
+   expected), C-G1-power 200 / 200 (V3 met), C-G2-null 0 / 200 (V4 met), ladder 0% / 0% / 31.5% at Delta 0.10 / 0.20 / 0.40;
+   Amendment 10 `091a7b2` (A10.1: one rung 0.80, then stop) -> 99.5%, **detection bound Delta 0.80** (V5: "0.40 or
+   unreached" bucket; modal 0.20 missed). Two attempts stopped on Windows memory (15 and 8 workers), resumed with hash
+   checks. (c) G1 works as designed; G2 has low power: a real-data G2 fail means only that no threshold effect smaller
+   than about 0.80 could be seen. Calibration values published in the record (in-sample slopes sum 0.926). Record:
+   `analysis/vol1/VOL1_controls_run_prediction.md`. Control draws 1,200. Stage C: done (below) (read the 2 secondary sources,
+   real-run predictions + run record, the one real run: G1, then G2 if G1 passes).
+   **VOL1 Stage C, the real read (2026-12-02): G1 PASS, G2 FAIL -> frozen H.** Amendment 11 `a1ce942` (the 2 'secondary'
+   sources read: RiskMetrics 0.94 p. 97, chosen by RMSE on squared returns; Patton 2011 Prop. 1 / eq. 24, QLIKE = b = -2; (b)
+   QLIKE's two forms give identical D, p and verdicts, only A5.1's % depends on the form); Amendment 12 `23bcf3f` (A12.1 T fitted
+   only if G1 passes; A12.2 guards: CSV hashes, prediction record committed, no second run). Code `tools/vol1_real.py` + 10
+   tests `17b2734` (every guard and the A12.1 order seen to fail its test when disabled); tools 386 OK. Predictions
+   `f9b755d` (V7-V11 restated; added ones labelled made after the calibration values were seen). **Run 1** (64 s): G1 H vs B2
+   -17.2%, p < 1e-4, 4 of 4; G2 T vs H +3.2%, p 0.81, 1 of 4; results + scoring `9ec5796`. Scoring: V8, V9, V11 met; V7
+   met for G1 (L 42) / missed for G2 (L 111); V10 "within +-2%" missed; added 11 of 14 met (missed: G1 range -15 .. -3%,
+   L at the floor, B1 within 5% of B2). FINDINGS5 `docs/research/FINDINGS5_VOL1.md`.
+   **Decided 2026-12-02 (user: as recommended): Stage D before N9.** **VOL1 Stage D, confirmation (2026-12-02): C1 PASS.**
+   Amendment 13 `d636862` = the freeze (A13.1 H = run 1's 22 yearly fits read from the JSON, sha256 checked; A13.2
+   FREEZE_HASH written by `5c00993`; A13.3 data; A13.4 >= 4 agreeing markets, 4 of 4 if one major is short; A13.5 one run).
+   Item 18: `tools/zip_list_remote.py` read the 4 free packages' file lists by HTTP Range (5 of 5 majors; NZD/USD only in
+   Forex-28, 2023-2024 missing; USD/CHF / USD/CAD 2020 duplicated in Forex-28). Amendment 14 `9719e03` (one export per
+   market; NZD/USD gap rules unchanged; range extraction, 115 files, manifest `c2c98c9`). Data attempt 1 stopped on the
+   repeat-record guard (USD/JPY: 2 repeats differ); 6 conflicts of ~111,000 over the 5 majors; Amendment 15 `d2951e8`
+   (keep the first; the build must show every day's RV bitwise identical with the other record; code `dc34114`); attempt
+   2 complete (6,331 days per main major, NZD/USD 3,630; `8ed9166`). C1 code `a288034` (+7 tests, every guard and the
+   A13.4 rule seen to fail when disabled); predictions `85f463b`; **run: H vs B2 -16.2%, p < 1e-4, L 27, 5 of 5: PASS**;
+   V12 and 11 of 11 added predictions met; recomputed independently (2.2e-15). Tools 409 OK. Confirmation runs 1 (USD
+   majors; crosses, XAU, XAG, WTI untouched). **Next: merge `vol1-rv-forecast` to `main`, then decision N9.**
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template
