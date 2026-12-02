@@ -166,3 +166,100 @@ class Guards(unittest.TestCase):                                  # A12.2: each 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---- C1 (Amendment 13): frozen fits, A13.4 rule, guards --------------------------------------------------------------
+def conf_series(arm="har", seed=5):
+    """5 majors on the toy calendars (4 renamed + one copy), simulated with the toy parameters."""
+    cal, par = C.toy_inputs(n_fx=1300, n_btc=1300)
+    names = dict(AUDUSD="GBPUSD", BTCUSDT="USDJPY", EURJPY="USDCHF", EURUSD="USDCAD")
+    cal = {names[m]: v for m, v in cal.items()}
+    cal["NZDUSD"] = cal["USDCAD"]
+    par = {k: ({names.get(m, m): x for m, x in v.items()} if isinstance(v, dict) else v) for k, v in par.items()}
+    for k in ("mean_rv", "a", "c"):
+        par[k]["NZDUSD"] = par[k]["USDCAD"]
+    return V.simulate_path(np.random.default_rng(seed), cal, par, arm)
+
+
+def dev_fits():
+    return V.expanding(toy_series("har", 1), V.fit_H, V.forecast_H)[1]
+
+
+def write_frozen(d, fits):
+    p = os.path.join(d, "frozen.json")
+    with open(p, "w", newline="\n") as f:
+        json.dump(R._js(dict(H_fits=R._h_fits(fits))), f)
+    return p
+
+
+class C1(unittest.TestCase):
+    CFG = dict(fit_T=None, forecast_T=None, pw=pw25, draws=500)
+
+    def test_frozen_round_trip_and_sha_guard(self):
+        fits = dev_fits()
+        with tempfile.TemporaryDirectory() as d:
+            p = write_frozen(d, fits)
+            got = R.load_frozen(p, C.sha_file(p))
+            self.assertEqual([g["year"] for g in got], [f["year"] for f in fits])
+            for g, f in zip(got, fits):                         # stored fits = the fitted ones, exactly
+                self.assertTrue(np.array_equal(g["fit"]["b"], f["fit"]["b"]))
+                self.assertEqual((g["fit"]["s2"], g["fit"]["a"]), (f["fit"]["s2"], f["fit"]["a"]))
+            with self.assertRaisesRegex(ValueError, "A13.1"):   # planted: wrong frozen sha
+                R.load_frozen(p, "0" * 64)
+
+    def test_confirm_run_uses_stored_fits(self):
+        fits = dev_fits()
+        with tempfile.TemporaryDirectory() as d:
+            p = write_frozen(d, fits)
+            stored = R.load_frozen(p, C.sha_file(p))
+        s = conf_series()
+        res, al = R.confirm_run(s, stored, self.CFG, V.FREEZE_HASH, log=quiet)
+        R_H, _ = V.confirm_forecasts(fits, s, "H", freeze_hash=V.FREEZE_HASH)
+        for m, a in al.items():                                 # same forecasts as from the in-memory fits
+            sel = (R_H["m"] == m) & R_H["fc"]
+            self.assertTrue(np.array_equal(a["F"]["H"], R_H["F"][sel]))
+        self.assertEqual(res["C1"]["markets"], 5)
+        self.assertEqual(res["C1"]["need"], 4)
+        self.assertEqual(res["bench"], V.better_benchmark(al)[0])   # chosen on confirmation data
+        self.assertEqual(res["left_out"], [])
+        self.assertNotIn("Dstar", res["C1"])
+
+    def test_wrong_freeze_hash_fires(self):                     # planted: the guard of §12 inside the C1 path
+        with self.assertRaises(PermissionError):
+            R.confirm_run(conf_series(), dev_fits(), self.CFG, "abc1234", log=quiet)
+
+    def test_decide_c1(self):                                    # A13.4
+        five = lambda k: {m: (-1.0 if i < k else 1.0) for i, m in enumerate("ABCDE")}
+        self.assertTrue(R.decide_c1(0.01, five(4))["passed"])
+        self.assertFalse(R.decide_c1(0.01, five(3))["passed"])   # 3 of 5: fail
+        self.assertFalse(R.decide_c1(0.05, five(5))["passed"])   # p not < 0.05
+        four = {m: -1.0 for m in "ABCD"}
+        self.assertTrue(R.decide_c1(0.01, four)["passed"])
+        four["D"] = 1.0
+        self.assertFalse(R.decide_c1(0.01, four)["passed"])      # 3 of 4: fail (not §9's 3 of 4)
+        with self.assertRaisesRegex(ValueError, "A13.4"):
+            R.decide_c1(0.01, {m: -1.0 for m in "ABC"})           # 3 usable majors: no C1
+
+    def test_short_major_left_out(self):                         # A13.4: fewer than 1,001 available days
+        s = conf_series()
+        y, rv = s["NZDUSD"]
+        s["NZDUSD"] = (y[:900], rv[:900])
+        res, _ = R.confirm_run(s, dev_fits(), self.CFG, V.FREEZE_HASH, log=quiet)
+        self.assertEqual(res["left_out"], ["NZDUSD"])
+        self.assertEqual((res["C1"]["markets"], res["C1"]["need"]), (4, 4))
+
+    def test_confirm_refuses_existing_output(self):              # A13.5 guard runs first
+        old = R.CONF_JSON
+        with tempfile.TemporaryDirectory() as d:
+            R.CONF_JSON = os.path.join(d, "x.json")
+            open(R.CONF_JSON, "w").close()
+            try:
+                with self.assertRaisesRegex(FileExistsError, "guard 3"):
+                    R.main(["confirm", "--record", os.path.join(d, "nope.md")])
+            finally:
+                R.CONF_JSON = old
+
+    def test_constants(self):
+        self.assertEqual(R.FROZEN_SHA[:16], "5a2e582440b8ae40")
+        self.assertEqual(sorted(R.CONF_SHA), sorted(V.CONFIRMATION))
+        self.assertEqual(R.C1_AGREE, 4)

@@ -14,6 +14,13 @@ Single process; xgboost nthread = 1 (A2.6).
 
 Usage (repo root):
   python tools/vol1_real.py run --record analysis/vol1/VOL1_real_run_prediction.md
+  python tools/vol1_real.py confirm --record analysis/vol1/VOL1_confirm_run_prediction.md      # Stage D, C1 (once)
+
+C1 (criteria §12, Amendment 13 A13.1-A13.5, 14, 15): the frozen H = the 22 yearly fits stored in VOL1_real_run.json (sha256
+checked), each major's level from its own past only (F-b, confirm_level); B1, B2 on the majors; better benchmark chosen on
+them (A3.2); C1 = H vs it, 10,000 draws, fresh default_rng(20261130), own L; pass iff p < 0.05 and Dbar_m < 0 on >= 4
+markets (A13.4: 4 of 5, or 4 of 4 if one major had too few days; fewer than 4 usable majors: no run). Guards as A12.2:
+output must not exist, record + code committed, RV CSV hashes = the confirmation data run (attempt 2), FREEZE_HASH passed.
 """
 import argparse
 import csv
@@ -35,6 +42,13 @@ OUT_JSON = os.path.join(RES, "VOL1_real_run.json")
 OUT_CSV = os.path.join(RES, "VOL1_real_forecasts.csv")
 CODE = ("tools/vol1.py", "tools/vol1_real.py")
 QUANTILES = (0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99)
+CONF_RES = os.path.join(RES, "confirm")
+CONF_JSON = os.path.join(CONF_RES, "VOL1_confirm_run.json")
+CONF_CSV = os.path.join(CONF_RES, "VOL1_confirm_forecasts.csv")
+FROZEN_SHA = "5a2e582440b8ae40863d78f82f80f0a8f61e193532557eb6df91fba897418555"   # A13.1: VOL1_real_run.json (9ec5796)
+CONF_SHA = {"GBPUSD": "52187bc0dc5970f5", "USDJPY": "9ca53516e5896b6d", "USDCHF": "66aee045326ac37f",
+            "USDCAD": "5f26c1f3ed2aee18", "NZDUSD": "caa6495d38cfdc15"}         # confirmation data attempt 2 (A13.3)
+C1_AGREE = 4                   # A13.4: Dbar_m < 0 on >= 4 markets (4 of 5; 4 of 4 if one major is left out)
 
 
 # ---- guards (A12.2) ---------------------------------------------------------------------------------------------------
@@ -123,6 +137,54 @@ def real_run(series, cfg, log=print):
     return res, al
 
 
+# ---- C1: the confirmation run (§12, Amendment 13) ------------------------------------------------------------------------
+def load_frozen(path=OUT_JSON, expect=FROZEN_SHA):
+    """A13.1: the frozen H = run 1's yearly fits, read (not refitted) from the committed JSON; sha256 must match.
+    Returns expanding()-style records [dict(year, fit=dict(a, b (array), s2))]."""
+    sha = C.sha_file(path)
+    if sha != expect:
+        raise ValueError(f"A13.1: {path} sha256 {sha[:16]} != frozen {expect[:16]}")
+    with open(path) as f:
+        fits = json.load(f)["H_fits"]
+    return [dict(year=int(r["year"]), fit=dict(a=dict(r["a"]), b=np.array(r["b"], dtype=float), s2=float(r["s2"])))
+            for r in fits]
+
+
+def usable(series, first_k=V.FIRST_K):
+    """A13.4: a major with fewer than first_k + 1 available days has no forecast row and is left out."""
+    keep = {m: s for m, s in series.items() if len(s[1]) > first_k}
+    return keep, sorted(set(series) - set(keep))
+
+
+def decide_c1(p, Dbar):
+    """A13.4: pass iff p < 0.05 and Dbar_m < 0 on >= 4 markets; 4 or 5 markets only (fewer: no C1 run, raise)."""
+    n = len(Dbar)
+    if n not in (4, 5):
+        raise ValueError(f"A13.4: {n} usable majors; C1 needs 4 or 5 (K-b revisited by amendment)")
+    agree = int(sum(v < 0 for v in Dbar.values()))
+    return dict(passed=bool(p < V.ALPHA and agree >= C1_AGREE), p=float(p), agree=agree, need=C1_AGREE, markets=n)
+
+
+def confirm_run(series, dev_fits, cfg, freeze_hash, log=print):
+    """A13.1-A13.5: F-b forecasts of H on the majors, B1 / B2 on the majors, better benchmark chosen on them, C1 gate.
+    Returns (result, al)."""
+    t0 = time.time()
+    series, left_out = usable(series)
+    R_H, levels = V.confirm_forecasts(dev_fits, series, "H", freeze_hash=freeze_hash)
+    al = V.align(series, {"H": R_H})
+    bench, bench_pooled = V.better_benchmark(al)
+    r = V.bootstrap_p(al, "H", bench, draws=cfg["draws"], seed=V.BOOT_SEED, pw=cfg["pw"])
+    ds = r.pop("Dstar")
+    r.update(decide_c1(r["p"], r["Dbar"]), Dstar_q={str(q): float(np.nanquantile(ds, q)) for q in QUANTILES})
+    log(f"C1: H (F-b) vs {bench}: D {r['D']:+.6f} ({r['pct']:+.2f}%), p {r['p']:.4f}, L {r['L']}, "
+        f"agree {r['agree']}/{r['markets']} (need {r['need']}) -> {'PASS' if r['passed'] else 'FAIL'}  [{time.time() - t0:.0f} s]")
+    res = dict(bench=bench, bench_pooled=bench_pooled, C1=r, left_out=left_out, levels=levels,
+               mean_qlike=V.mean_qlike(al), mean_ratio=V.mean_ratio(al),
+               rows={m: dict(n=len(a["k"]), first_t1=int(a["t1"][0]), last_t1=int(a["t1"][-1])) for m, a in al.items()},
+               seconds=round(time.time() - t0, 1))
+    return res, al
+
+
 # ---- outputs -------------------------------------------------------------------------------------------------------------
 def _js(o):
     if isinstance(o, dict):
@@ -174,7 +236,11 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--record", required=True, help="the committed real-run prediction record (A12.2 guard 2)")
+    c = sub.add_parser("confirm")
+    c.add_argument("--record", required=True, help="the committed C1 prediction record (A13.5)")
     a = ap.parse_args(argv)
+    if a.cmd == "confirm":
+        return main_confirm(a)
     check_fresh(OUT_JSON)                                                 # guard 3
     check_fresh(OUT_CSV)
     rec_sha, head = check_committed(a.record)                             # guard 2
@@ -190,6 +256,26 @@ def main(argv=None):
         json.dump(_js(dict(header=header, **res)), f, indent=1)
     print(f"written {OUT_JSON} sha256 {C.sha_file(OUT_JSON)}")
     print(f"written {OUT_CSV} sha256 {res['forecasts_csv']['sha256']}")
+
+
+def main_confirm(a):
+    """A13.5: guards first (output, record + code committed, frozen JSON, confirmation CSVs), then the one C1 run."""
+    check_fresh(CONF_JSON)
+    check_fresh(CONF_CSV)
+    rec_sha, head = check_committed(a.record)
+    code = {p: check_committed(p)[0] for p in CODE + ("tools/r1_data.py",)}
+    dev_fits = load_frozen()
+    series, shas = load_dev(CONF_RES, CONF_SHA)
+    header = dict(record=a.record.replace("\\", "/"), record_sha256=rec_sha, head=head, code_sha256=code,
+                  frozen_json_sha256=FROZEN_SHA, freeze_hash=V.FREEZE_HASH, csv_sha256=shas, draws=V.BOOT_DRAWS,
+                  boot_seed=V.BOOT_SEED, first_k=V.FIRST_K, agree_needed=C1_AGREE, versions=versions(),
+                  started=time.strftime("%Y-%m-%d %H:%M:%S"))
+    res, al = confirm_run(series, dev_fits, real_cfg(), V.FREEZE_HASH)
+    res["forecasts_csv"] = dict(path=CONF_CSV.replace("\\", "/"), sha256=write_forecasts(al, CONF_CSV))
+    with open(CONF_JSON, "w", newline="\n") as f:
+        json.dump(_js(dict(header=header, **res)), f, indent=1)
+    print(f"written {CONF_JSON} sha256 {C.sha_file(CONF_JSON)}")
+    print(f"written {CONF_CSV} sha256 {res['forecasts_csv']['sha256']}")
 
 
 if __name__ == "__main__":
