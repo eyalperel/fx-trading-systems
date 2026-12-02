@@ -1,9 +1,12 @@
-# FINDINGS 5 — HAR beats EWMA at forecasting next-day realized variance on the 4 dev markets; trees add nothing detectable (2026-11-30 .. 12-02)
+# FINDINGS 5 — HAR beats EWMA at forecasting next-day realized variance, confirmed on 5 held-out majors; trees add nothing detectable (2026-11-30 .. 12-02)
 
-**Status:** write-up of one pre-registered forecasting study (VOL1: data layer, models, controls, one real run); no new test.
-Numbers are copied from `docs/preregistration/VOL1_RVForecast_Criteria.md` (`dc6daf1` + Amendments 1-12), the controls
+**Status:** write-up of one pre-registered forecasting study (VOL1: data layer, models, controls, one dev run, one
+confirmation run); no new test. Numbers are copied from `docs/preregistration/VOL1_RVForecast_Criteria.md` (`dc6daf1` +
+Amendments 1-15), the controls
 record `analysis/vol1/VOL1_controls_run_prediction.md` and the real-run record `analysis/vol1/VOL1_real_run_prediction.md`
-(results `analysis/vol1/results/VOL1_real_run.json`, `9ec5796`). Follows `FINDINGS4_PREM3_VolRegime.md`.
+(results `analysis/vol1/results/VOL1_real_run.json`, `9ec5796`) and the confirmation records
+`analysis/vol1/VOL1_confirm_data_prediction.md`, `analysis/vol1/VOL1_confirm_run_prediction.md` (results
+`analysis/vol1/results/confirm/`). Follows `FINDINGS4_PREM3_VolRegime.md`.
 Labels as `docs/sources/NNFX_Sources.md`: (a) source states, (b) measurable, (c) inference.
 
 ## Short answer
@@ -12,7 +15,8 @@ Labels as `docs/sources/NNFX_Sources.md`: (a) source states, (b) measurable, (c)
 next-day 5-minute realized variance (RV) with a **17.2% lower QLIKE** than the better simple benchmark (EWMA 0.94), better on
 **4 of 4** markets, bootstrap p < 1e-4: **G1 passes**. Gradient-boosted trees on HAR's three inputs (T) are **3.2% worse**
 than H (better on BTC only, p 0.81): **G2 fails**. Per the outcome mapping fixed before the run (§13), **the frozen system is
-H**, to be confirmed once on 5 held-out USD majors (Stage D).
+H**. Frozen with its dev-only fits (Amendment 13) and run once on 5 held-out USD majors, it beats EWMA there by **16.2%**,
+**5 of 5** markets, p < 1e-4: **C1 passes; H is confirmed.**
 (c) This is the project's first positive pre-registered result, and it is about **forecasting volatility, not direction**:
 it is not a trading result and says nothing about P&L.
 
@@ -70,13 +74,31 @@ gap ~0.80 or more was present, not that trees can never help.
 
 - (c) Nothing about direction or P&L: a better volatility forecast cannot create an edge in a zero-mean signal; it can
   only change the risk profile of one that exists. Earlier studies found no directional edge on this dev set (FINDINGS 1-4).
-- (c) Not yet confirmed: the confirmation set (GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD) is untouched; the claim stands on
-  dev data until C1 runs (pass needs >= 4 of 5 markets).
+- (c) Confirmed on USD majors from the same data vendor only; not on crosses, metals or energy (still untouched), nor on
+  another feed.
 - (c) Not a comparison with GARCH, HAR with leverage or richer features (excluded by design, §4); not a horizon beyond 1 day.
 - (c) Target is 5-minute RV from one feed per market (FX prices are ask closes, not verified as mid); a different RV
   definition or feed could change the levels.
 - (c) H's level is biased low on BTC (pooled s^2 correction, one intercept); QLIKE punishes under-forecasts, so a per-market
   variance term might do better. Not tested; any such change is a new counted study.
+
+## Confirmation (C1, Stage D)
+
+| | GBP/USD | USD/JPY | USD/CHF | USD/CAD | NZD/USD | Pooled |
+|---|---|---|---|---|---|---|
+| Forecast days | 5,327 | 5,326 | 5,328 | 5,325 | 2,626 | 23,932 |
+| Mean QLIKE B2 (better benchmark) | 0.142 | 0.254 | 0.201 | 0.119 | 0.145 | 0.172 |
+| Mean QLIKE H (frozen, F-b) | 0.113 | 0.207 | 0.172 | 0.104 | 0.125 | 0.144 |
+| H vs B2 | -20.4% | -18.4% | -14.6% | -12.2% | -13.9% | **-16.2%**, p < 1e-4, L 27 |
+
+- (b) Procedure: freeze amendment first (`d636862`: run 1's 22 yearly fits stored, not refitted; >= 4 agreeing markets),
+  then the file lists of Zorro's free packages (5 of 5 majors present), then range extraction of 115 year files with a
+  sha256 manifest (A14: one export per market; NZD/USD from Forex-28 with holes 2017-12 and 2023-2024, rules unchanged),
+  then the data build (A15: 6 conflicting repeated M1 records of ~111,000, accepted only because every day's RV was
+  bitwise identical with the other record), then predictions, then one run. Recomputed independently (2.2e-15).
+- (b) Each major's level comes from its own past only (F-b); the slopes and s^2 are the dev fits of that year.
+- (c) Dev -17.2% vs confirmation -16.2%, every market on the same side: the gain carries over to unseen markets almost
+  intact, as expected for a 4-coefficient pooled model.
 
 ## Predictions and corrections
 
@@ -85,19 +107,21 @@ gap ~0.80 or more was present, not that trees can never help.
   V11 mean F / RV met for H (0.950, at the edge) and T (1.000).
 - Added after the calibration values were seen: 11 of 14 scored items met; missed: G1 range -15% .. -3% (H did better,
   -17.2%), L at the floor 22, B1 within 5% of B2.
+- Confirmation: V12 (pass 80%) met; 11 of 11 added predictions met; data run: attempt 1 stopped on the repeat-record guard
+  ("no guard raises" 75% missed), attempt 2 all met.
 - Controls: V2 missed low (0% vs 2-6%, expected after A9.1), V3 / V4 met, V5 in the "0.40 or unreached" bucket.
 - Corrections made before the read, each by dated amendment: the control nulls and ladder (A8, A9: the first versions
-  planted an effect or exploded), one ladder rung (A10), T only after a G1 pass and the one-run guards (A12). No rule changed
-  after any real forecast existed.
+  planted an effect or exploded), one ladder rung (A10), T only after a G1 pass and the one-run guards (A12). No dev rule changed
+  after any real forecast existed; A13-A15 (freeze, data sources, conflicting repeats) fixed confirmation readings
+  before any confirmation RV was computed.
 
 ## Counts
 
-Real runs 1; models 4 (T evaluated once, after the G1 pass); tree settings 6 (within-model tuning); control draws 1,200;
-full-strategy variants 2; confirmation set untouched.
+Real dev runs 1; confirmation runs 1 (5 USD majors; crosses, XAU, XAG, WTI untouched); models 4 (T evaluated once, after
+the G1 pass; H frozen); tree settings 6 (within-model tuning); control draws 1,200; full-strategy variants 2.
 
 ## Next
 
-- **Stage D** (criteria §12, handoff items 17-21): freeze amendment (`FREEZE_HASH`), archive file lists, download the 5
-  majors, C1 predictions, the one confirmation run (H vs the better benchmark, >= 4 of 5), final write-up.
-- **Decision N9:** whether and on which premise to re-open directional / NNFX work, given a validated volatility forecaster
-  and no directional edge on the dev set.
+- VOL1 is closed: merge `vol1-rv-forecast` to `main`.
+- **Decision N9:** whether and on which premise to re-open directional / NNFX work, given a confirmed volatility
+  forecaster and no directional edge on the dev set.

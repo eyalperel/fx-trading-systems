@@ -1,6 +1,9 @@
 # Project State — fx-trading-systems
 
-**As of:** 2026-12-02 (**VOL1 read 1: G1 PASS, G2 FAIL -> frozen H** (`a1ce942` .. `9ec5796`): log-HAR beats EWMA 0.94 by
+**As of:** 2026-12-02 (**VOL1 C1 PASS: H confirmed on 5 held-out USD majors** (`d636862` .. C1 run): frozen H (run-1 fits,
+F-b levels) beats EWMA by 16.2% QLIKE on GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD, 5 of 5, p < 1e-4; Amendments 13 (freeze),
+14 (data sources), 15 (conflicting repeated M1 records); one confirmation run, every guard passed; tools 409 OK; VOL1 closed
+(`docs/research/FINDINGS5_VOL1.md`); next: merge to `main`, then decision N9; before that: **VOL1 read 1: G1 PASS, G2 FAIL -> frozen H** (`a1ce942` .. `9ec5796`): log-HAR beats EWMA 0.94 by
 17.2% QLIKE on next-day RV, 4 of 4 dev markets, p < 1e-4; trees on HAR's inputs +3.2% worse (p 0.81); Amendments 11 (sources
 read) and 12 (T only after a G1 pass, one-run guards); one real run, every guard passed; tools 386 OK; write-up
 `docs/research/FINDINGS5_VOL1.md`; next: decision N9 (directional / NNFX re-open or not) and Stage D (freeze H, confirmation
@@ -186,7 +189,7 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   reversal side > 1.20 (blind). Cancellation check FAIL (FX; BTC not demonstrable): uninformative about opposite-sign regime
   effects (Amendment 3). (c) BTC H reversal / L trend at the 95.5th pct, stochvol row flags L: untested hypothesis, new data
   only. Summary: `docs/research/FINDINGS4_PREM3_VolRegime.md`.
-- **VOL1 (pre-registered 2026-11-30, `dc6daf1`; controls PASS 2026-12-02; **read 1 2026-12-02: G1 PASS, G2 FAIL -> frozen H**): next-day realized variance forecasting, 4 dev markets.** Target
+- **VOL1 (pre-registered 2026-11-30, `dc6daf1`; controls PASS 2026-12-02; **read 1 2026-12-02: G1 PASS, G2 FAIL -> frozen H; C1 2026-12-02: PASS, H confirmed**): next-day realized variance forecasting, 4 dev markets.** Target
   5-minute RV (FX 17:00 New York days, BTC UTC days); models B1 trailing-22 mean, B2 EWMA 0.94, H log-HAR, T boosted trees on
   HAR's inputs (pooled, per-market level; expanding window, 1,000 training days, yearly refit; inner 20% split, 6 settings);
   QLIKE; G1 (H vs better benchmark) then G2 (T vs H), one-sided 5%, circular block bootstrap (Politis-White, floor 22), >= 3 of
@@ -214,7 +217,9 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
   **Read 1 (2026-12-02, `9ec5796`):** pooled mean QLIKE B1 0.253, B2 0.234 (better benchmark), H 0.194, T 0.200. G1 H vs B2
   -17.2% (per market -18.9 / -15.3 / -22.7 / -11.7% AUD/USD, BTC, EUR/JPY, EUR/USD), p < 1e-4, L 42, 4 of 4: PASS. G2 T vs H
   +3.2% (T better on BTC only, AUD/USD +27%), p 0.81, L 111, 1 of 4: FAIL. Mean F / RV H 0.95 (BTC 0.88). Recomputed
-  independently (2.2e-15). Frozen system H; confirmation C1 next (Stage D). (c) A volatility forecast, not a trading result.
+  independently (2.2e-15). Frozen system H (Amendment 13, `d636862`). **C1 (2026-12-02): PASS**: frozen H vs B2 on the 5
+  USD majors -16.2% (-20.4 / -18.4 / -14.6 / -12.2 / -13.9% GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD), p < 1e-4, L 27,
+  5 of 5. (c) A volatility forecast, not a trading result.
   Summary: `docs/research/FINDINGS5_VOL1.md`.
 - **Ehlers' 2015 "pink noise"** measurement is brown noise (f⁻²).
 
@@ -604,8 +609,19 @@ file's first rows exactly.
    `f9b755d` (V7-V11 restated; added ones labelled made after the calibration values were seen). **Run 1** (64 s): G1 H vs B2
    -17.2%, p < 1e-4, 4 of 4; G2 T vs H +3.2%, p 0.81, 1 of 4; results + scoring `9ec5796`. Scoring: V8, V9, V11 met; V7
    met for G1 (L 42) / missed for G2 (L 111); V10 "within +-2%" missed; added 11 of 14 met (missed: G1 range -15 .. -3%,
-   L at the floor, B1 within 5% of B2). FINDINGS5 `docs/research/FINDINGS5_VOL1.md`. **Next: decision N9**, then Stage D
-   (freeze amendment, archive lists, download the 5 majors, C1 predictions, the one confirmation run).
+   L at the floor, B1 within 5% of B2). FINDINGS5 `docs/research/FINDINGS5_VOL1.md`.
+   **Decided 2026-12-02 (user: as recommended): Stage D before N9.** **VOL1 Stage D, confirmation (2026-12-02): C1 PASS.**
+   Amendment 13 `d636862` = the freeze (A13.1 H = run 1's 22 yearly fits read from the JSON, sha256 checked; A13.2
+   FREEZE_HASH written by `5c00993`; A13.3 data; A13.4 >= 4 agreeing markets, 4 of 4 if one major is short; A13.5 one run).
+   Item 18: `tools/zip_list_remote.py` read the 4 free packages' file lists by HTTP Range (5 of 5 majors; NZD/USD only in
+   Forex-28, 2023-2024 missing; USD/CHF / USD/CAD 2020 duplicated in Forex-28). Amendment 14 `9719e03` (one export per
+   market; NZD/USD gap rules unchanged; range extraction, 115 files, manifest `c2c98c9`). Data attempt 1 stopped on the
+   repeat-record guard (USD/JPY: 2 repeats differ); 6 conflicts of ~111,000 over the 5 majors; Amendment 15 `d2951e8`
+   (keep the first; the build must show every day's RV bitwise identical with the other record; code `dc34114`); attempt
+   2 complete (6,331 days per main major, NZD/USD 3,630; `8ed9166`). C1 code `a288034` (+7 tests, every guard and the
+   A13.4 rule seen to fail when disabled); predictions `85f463b`; **run: H vs B2 -16.2%, p < 1e-4, L 27, 5 of 5: PASS**;
+   V12 and 11 of 11 added predictions met; recomputed independently (2.2e-15). Tools 409 OK. Confirmation runs 1 (USD
+   majors; crosses, XAU, XAG, WTI untouched). **Next: merge `vol1-rv-forecast` to `main`, then decision N9.**
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template
