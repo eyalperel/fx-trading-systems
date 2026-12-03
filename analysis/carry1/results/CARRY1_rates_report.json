@@ -1,0 +1,95 @@
+{
+ "fills": [
+  [
+   "USD",
+   "2020-04",
+   "2020-03"
+  ]
+ ],
+ "pairs": {
+  "AUDUSD": {
+   "first": 20051110,
+   "flat_months": 1,
+   "last": 20260529,
+   "months": 247,
+   "p17_june2020_Ga_Gb": [
+    -1,
+    -1
+   ],
+   "sign_flips": 4
+  },
+  "EURJPY": {
+   "first": 20131106,
+   "flat_months": 0,
+   "last": 20260115,
+   "months": 147,
+   "sign_flips": 3
+  },
+  "EURUSD": {
+   "first": 20081112,
+   "flat_months": 0,
+   "last": 20260130,
+   "months": 207,
+   "p17_june2020_Ga_Gb": [
+    -1,
+    -1
+   ],
+   "sign_flips": 3
+  },
+  "GBPUSD": {
+   "first": 20051110,
+   "flat_months": 0,
+   "last": 20260130,
+   "months": 243,
+   "p17_june2020_Ga_Gb": [
+    -1,
+    -1
+   ],
+   "sign_flips": 13
+  },
+  "NZDUSD": {
+   "first": 20131106,
+   "flat_months": 0,
+   "last": 20260115,
+   "months": 147,
+   "p17_june2020_Ga_Gb": [
+    -1,
+    -1
+   ],
+   "sign_flips": 5
+  },
+  "USDCAD": {
+   "first": 20051111,
+   "flat_months": 1,
+   "last": 20260529,
+   "months": 247,
+   "p17_june2020_Ga_Gb": [
+    1,
+    1
+   ],
+   "sign_flips": 31
+  },
+  "USDCHF": {
+   "first": 20051110,
+   "flat_months": 0,
+   "last": 20260529,
+   "months": 247,
+   "p17_june2020_Ga_Gb": [
+    1,
+    1
+   ],
+   "sign_flips": 0
+  },
+  "USDJPY": {
+   "first": 20051110,
+   "flat_months": 1,
+   "last": 20260529,
+   "months": 247,
+   "p17_june2020_Ga_Gb": [
+    1,
+    1
+   ],
+   "sign_flips": 5
+  }
+ }
+}
