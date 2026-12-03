@@ -3,7 +3,7 @@
 **As of:** 2026-12-03 (**CARRY1 G1 FAIL** (`3f7edc0`): H-scaled per-pair carry on AUD/USD, EUR/USD, EUR/JPY, spread x2:
 D +0.30 bp/day (+0.74%/yr), p 0.331, 2 of 3 positive; Sharpe +0.21 / -0.07 / +0.10 (gross +0.33 / +0.10 / +0.30); controls
 PASS (bound 0.6, G2 power 0%: H's turnover ~6x EWMA's eats its forecasting gain); G2 not reached; confirmation untouched;
-`docs/research/FINDINGS6_CARRY1.md`; tools 457 OK; next: decision N11; before that: **N10: A1, per-pair FX carry volatility-scaled by H; data check PASS** (monthly OECD 3-month
+`docs/research/FINDINGS6_CARRY1.md`; tools 457 OK; **N11: (a) consolidated** (`docs/research/CARRY1_SUMMARY.md`); next: decision N12; before that: **N10: A1, per-pair FX carry volatility-scaled by H; data check PASS** (monthly OECD 3-month
 interbank rates on FRED, 8 of 8 currencies; BIS daily policy rates as cross-check only, with breaks; `docs/research/N10_CarryDataCheck.md`); first pre-registration decision R-a (rate source); next: the carry pre-registration, one
 decision at a time (**done: CARRY1 pre-registered**, 8 decisions; next: open readings O1-O7, then controls); before that: **VOL1 C1 PASS: H confirmed on 5 held-out USD majors** (`d636862` .. C1 run): frozen H (run-1 fits,
 F-b levels) beats EWMA by 16.2% QLIKE on GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD, 5 of 5, p < 1e-4; Amendments 13 (freeze),
@@ -657,11 +657,14 @@ file's first rows exactly.
    manual, MARKUP 0.8556%/yr; O1/O2 returns; O3/O4/O7 download, gaps, accrual; download attempt 1 interrupted, all-or-nothing
    fetch; EUR/USD + GBP/USD windows end 2026-01, US 2020-04 carried forward; A6 mechanics; A7 controls; A8 gate readings; A9 run
    order; A10 controls results, X-a, step-5 guards). Rates committed `4005974` (8 OECD series, manifest). `tools/carry1.py` steps
-   1-5 + 48 tests (every guard and mutation checked; two surviving mutations found and fixed by new tests). Rates report
+   1-5 + 48 tests (every guard and mutation checked; three surviving mutations found and fixed by new tests). Rates report
    `867e809` (P2, P17 met); controls `3ad0e56`; **real read `3f7edc0`: G1 FAIL** (§3). Scoring in
    `analysis/carry1/CARRY1_real_run_prediction.md`. Tools 457 OK. Counts: dev real runs 1, control paths 1,600, full-strategy
    variants 5 (2 + CARRY1's 3 arms). Confirmation: USD majors unread for returns; crosses, XAU, XAG, WTI untouched.
-   **Next: decision N11** (options in FINDINGS6 "Leads" and the handoff).
+   **Decision N11 (2026-12-03, user: as recommended): (a) consolidate**: merge `carry1-prereg`, one-page
+   `docs/research/CARRY1_SUMMARY.md` + 2 figures (`analysis/carry1/make_figures.py`, checked against the run files), README
+   status + Research section. Not taken now: (b) diversified carry over 8 currencies (needs a time split; spends the crosses),
+   (c) a rebalancing band (needs data other than the spent dev pairs), (d) end research. **Next: decision N12.**
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template

@@ -11,6 +11,9 @@ indicators**, and the **NNFX (No Nonsense Forex)** framework.
 > - **Confirmed result:** a HAR model forecasts next-day volatility (FX and BTC) **16-17% better** than the RiskMetrics EWMA, on 4
 >   development markets and on 5 held-out USD majors run once after the model was frozen (**VOL1**, see
 >   [Research](#research) and [`docs/research/VOL1_SUMMARY.md`](docs/research/VOL1_SUMMARY.md)).
+> - **Carry, tested and stopped:** FX carry sized by that forecaster earned +0.10 to +0.33 Sharpe before costs on the 3
+>   development pairs but about +0.08 after costs, below the 0.6 its pre-registered test could detect; held-out markets
+>   unused (**CARRY1**, [`docs/research/CARRY1_SUMMARY.md`](docs/research/CARRY1_SUMMARY.md)).
 > - **Negative results, kept:** two NNFX strategies and all 6 verified-library C1 readings showed no edge over random timing on
 >   the D1 FX development pairs, and premise tests found no directional memory on any development market (FX D1, BTC H4),
 >   overall or within volatility regimes. Price-timing research on this development set is stopped.
@@ -23,8 +26,9 @@ indicators**, and the **NNFX (No Nonsense Forex)** framework.
 - ✅ NNFX template in Zorro, checked trade by trade against an independent Python engine
 - ✅ Strategy reads (PERF1, PERF2), random-timing nulls, C1 screens, premise tests PREM1-PREM3: no directional edge
 - ✅ **VOL1: volatility forecaster confirmed on held-out markets** (2026-12-02)
-- ⏳ Next: decide the next premise (one where a volatility forecast adds value); current state in
-  [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md)
+- ✅ **CARRY1: FX carry sized by the forecaster: gate failed after costs** (2026-12-03); controls showed the test's
+  detection bound (Sharpe 0.6) before the real read
+- ⏳ Next: decided in [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md)
 
 > Sections below on indicator evaluation and strategy decisions describe the earlier, indicator-level phase; the
 > research records in `docs/research/` are current.
@@ -225,6 +229,18 @@ HAR wins on all 9 markets: -17.2% QLIKE on development, -16.2% on the held-out m
 the same inputs did not improve on it. It is a forecasting component, not a trading result. Design, results and limits:
 [`docs/research/VOL1_SUMMARY.md`](docs/research/VOL1_SUMMARY.md); full record
 [`docs/research/FINDINGS5_VOL1.md`](docs/research/FINDINGS5_VOL1.md).
+
+### FX carry sized by the forecaster (CARRY1): stopped at development
+
+Does holding the higher-yielding currency, sized by the VOL1 forecast, earn money after costs? Pre-registered, with the
+test's power measured on 1,600 simulated paths before the one real read:
+
+![CARRY1 Sharpe before and after costs](docs/research/figures/carry1_fig1_sharpe_costs.png)
+
+Positive before costs on all 3 pairs, about +0.08 Sharpe after them, below the 0.6 the test detects: the gate failed and
+the held-out markets were not used. The forecaster's more reactive weights cost more in spread than they saved. Summary:
+[`docs/research/CARRY1_SUMMARY.md`](docs/research/CARRY1_SUMMARY.md); full record
+[`docs/research/FINDINGS6_CARRY1.md`](docs/research/FINDINGS6_CARRY1.md).
 
 ### Earlier: the cycle premise
 
