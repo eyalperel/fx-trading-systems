@@ -166,3 +166,25 @@ AUD ~3.85%): a consistency check on the units, not a measurement of the markup's
 **A1.4 Recorded for O7 (a), not decided here.** `en/spread.htm`: in [Test] Zorro adds RollLong / RollShort for any trade
 open longer than 12 hours "at any new day, including Saturday and Sunday"; some brokers charge three times on
 Wednesdays or Fridays instead.
+
+### Amendment 2 (2026-12-03): O1 spot return, O2 orientation and currency
+
+**A2.1 Day and close (O1-a).** A day is a VOL1 FX day (17:00 New York to 17:00 New York, built by the VOL1 data layer in
+`tools/vol1.py` on `tools/r1_data.py`: repeats removed, weekend-dated records left out before holiday folding; VOL1
+criteria 9.1, Amendment 1 A1.2 / A1.6, Amendment 15 for the majors). The close C_t is the close of the last M1 record the
+day holds. Prices as stored in the .t6 files (ask per the Zorro manual, not verified; VOL1 9.6). (c) Building days
+the VOL1 way, rather than with `r1_data.daily_bars`, makes the return days and the forecast rows (`t1`) the same days.
+
+**A2.2 Return.** R_t = C_t / C_p - 1, p = the previous day that has a close. Simple return, not log.
+
+**A2.3 Days without a forecast row.** A day with a close and no forecast row inside the pair's window (first to last
+`t1`) keeps the previous day's weight, no rebalance; such days are counted and reported. A forecast row whose day has no
+close stops the run (guard).
+
+**A2.4 Orientation and currency (O2-a).** Pair B/Q: a long position is long B. Returns, accrual and spread cost are
+fractions of the B notional, in Q, not converted to EUR. Spread cost of a weight change = |dw| x Spread / C (the asset
+list's Spread column is in Q price units). (c) Fraction-of-notional returns do not depend on the account currency up to a
+second-order cross term; conversion would add EUR/Q noise unrelated to carry.
+
+**Predictions (c), committed with this amendment:** P13 hold-weight days (A2.3) < 1% per pair, 80%; P14 the A2.3
+stop guard never fires on the real data, 85%.
