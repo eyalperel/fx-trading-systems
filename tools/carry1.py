@@ -2,6 +2,7 @@
 
 Step 1: rates and signal. Step 2: positions, returns, costs per pair and arm (Amendment 6).
 Step 3: gates G1 / G2 (§6) on VOL1's circular block bootstrap (tools/vol1.py: block_length, _circ_window; A3.3-A3.6).
+Step 4: controls (§7, Amendment 7): simulated spot paths through the same pair_returns / g1 / g2 code.
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / amendment item):
@@ -385,6 +386,158 @@ def g2(series_a, series_e, draws=BOOT_DRAWS, seed=BOOT_SEED, pw=None, starts=Non
                 empty=int(empty.sum()), seed=seed, Dstar=Dstar)
 
 
+# ---- step 4: controls (§7, Amendment 7) --------------------------------------------------------------------------------
+ASSETS = os.path.join(ROOT, "config", "assets", "AssetsNNFX_FX.csv")
+CTRL_PATHS = 200                                             # §7
+CTRL_DRAWS = 2000                                            # A7.7 (compute concession, labelled)
+PATH_SEED = 20261203                                         # A7.7
+RUNGS = (0.2, 0.4, 0.6, 0.8, 1.0)                            # §7 ladder; control ids 1..5
+CTRL_ID = {"null": 0, "G2null": 6, "G2real": 7}              # A7.7
+NULL_MAX = 0.10                                              # §7: a null control passes on <= 10% of paths
+DETECT = 0.80                                                # §7: bound = smallest rung with >= 80% passes
+STOP_BOUND = 0.8                                             # §7 P-a: bound >= 0.8 -> no real read
+
+
+def asset_row(pair, path=ASSETS):
+    name = pair[:3] + "/" + pair[3:]
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            if r["Name"] == name:
+                return float(r["Price"]), float(r["Spread"])
+    raise RateError("%s not in %s" % (name, path))
+
+
+def ctrl_inputs(rates, pairs=DEV, path=None):
+    """Per pair: window forecast rows (t1, rv, F_H, F_B2), daily d and sign, calendar days n (A7.6), Price, Spread."""
+    out = {}
+    for pair in pairs:
+        first, last = window(pair, path)
+        rows = []
+        with open(path or FORECASTS_DEV, newline="") as f:
+            for r in csv.DictReader(f):
+                if r["market"] == pair and first <= int(r["t1"]) <= last:
+                    rows.append((int(r["t1"]), float(r["rv"]), float(r["F_H"]), float(r["F_B2"])))
+        rows.sort()
+        t = np.array([x[0] for x in rows])
+        d = np.array([differential(rates, pair, mi_of(x)) for x in t])
+        sg = np.array([signal(rates, pair, mi_of(x)) for x in t], dtype=float)
+        dates = [_date(x) for x in t]
+        n = np.array([1] + [(b - a).days for a, b in zip(dates, dates[1:])], dtype=float)
+        price, spread = asset_row(pair)
+        out[pair] = dict(t=t, rv=np.array([x[1] for x in rows]), FH=np.array([x[2] for x in rows]),
+                         FE=np.array([x[3] for x in rows]), d=d, sg=sg, n=n, price=price, spread=spread,
+                         first=first, last=last)
+    return out
+
+
+def premium_c(inp, S, V):
+    """A7.3: c = S sqrt(mean(w_H^2 V)) / (sqrt(252) mean(|w_H|)), w_H the capped AH size."""
+    w = np.array([size(f)[0] for f in inp["FH"]])
+    return S * math.sqrt(np.mean(w * w * V)) / (math.sqrt(ANN) * np.mean(w))
+
+
+def sim_pair(inp, rates, pair, rng, S, truth):
+    """One simulated path for one pair -> (pair_returns output, gross AH series). truth: 'rv' or 'FE' (A7.1, A7.4)."""
+    V = inp["rv"] if truth == "rv" else inp["FE"]
+    c = premium_c(inp, S, V) if S else 0.0
+    mu = -inp["d"] * inp["n"] / 36500.0 + inp["sg"] * c                         # A7.2 + A7.3
+    r = mu + np.sqrt(V) * rng.standard_normal(len(V))
+    C_ = inp["price"] * np.cumprod(1.0 + r)                                     # A7.5
+    t0 = _date(inp["t"][0]) - dt.timedelta(days=1)
+    days = [(int(t0.strftime("%Y%m%d")), inp["price"])] + list(zip(inp["t"].tolist(), C_.tolist()))
+    fc = {int(t): (fh, fe) for t, fh, fe in zip(inp["t"], inp["FH"], inp["FE"])}
+    net = pair_returns(days, fc, inp["first"], inp["last"], rates, pair, inp["spread"])
+    gross = pair_returns(days, fc, inp["first"], inp["last"], rates, pair, 0.0, markup=0.0)
+    return net, np.array([x[1] for x in gross["arms"]["AH"]])
+
+
+def run_path(inputs, rates, control, k, S, truth, pw=None, draws=CTRL_DRAWS):
+    """One control path over the dev pairs: G1 (and G2 for the G2 controls) on the simulated nets."""
+    cid = CTRL_ID.get(control, None)
+    cid = cid if cid is not None else 1 + RUNGS.index(S)
+    seed = PATH_SEED + 100000 * cid + k
+    rng = np.random.default_rng(seed)
+    sa, se, gsr = {}, {}, {}
+    for pair in sorted(inputs):
+        net, gross = sim_pair(inputs[pair], rates, pair, rng, S, truth)
+        t = np.array([x[0] for x in net["arms"]["AH"]])
+        sa[pair] = (t, np.array([x[1] for x in net["arms"]["AH"]]))
+        se[pair] = (t, np.array([x[1] for x in net["arms"]["AE"]]))
+        gsr[pair] = sharpe(gross)
+    r1 = g1(sa, draws=draws, seed=seed + 50000, pw=pw)
+    row = dict(control=control, S=S, path=k, seed=seed, G1=r1["passed"], G1_p=r1["p"], G1_D=r1["D"], G1_L=r1["L"],
+               gross_sharpe_AH=gsr)
+    if control in ("G2null", "G2real"):
+        r2 = g2(sa, se, draws=draws, seed=seed + 50000, pw=pw)
+        row.update(G2=r2["passed"], G2_p=r2["p"], G2_D=r2["D"], G2_L=r2["L"])
+    return row
+
+
+def control_plan(bound=None):
+    """Run order (§7 + P-a): C-G1-null and the ladder; the G2 controls only once a bound < STOP_BOUND is known."""
+    plan = [("null", 0.0, "rv")] + [("ladder", S, "rv") for S in RUNGS]
+    if bound is not None and bound < STOP_BOUND:
+        plan += [("G2null", bound, "FE"), ("G2real", bound, "rv")]
+    return plan
+
+
+def summarize(rows, paths=CTRL_PATHS):
+    """§7 verdicts from path rows: null rates, ladder detection, bound, G2 rates, P-a decision, P18 calibration."""
+    by = {}
+    for r in rows:
+        by.setdefault((r["control"], r["S"]), []).append(r)
+    out = {"counts": {"%s %.1f" % k: len(v) for k, v in by.items()}}
+    nul = by.get(("null", 0.0), [])
+    out["G1_null_rate"] = sum(r["G1"] for r in nul) / len(nul) if nul else None
+    lad = {S: by.get(("ladder", S), []) for S in RUNGS}
+    out["ladder"] = {str(S): (sum(r["G1"] for r in v) / len(v) if v else None) for S, v in lad.items()}
+    out["P18_mean_gross_sharpe"] = {str(S): (float(np.mean([np.mean(list(r["gross_sharpe_AH"].values())) for r in v]))
+                                           if v else None) for S, v in lad.items()}
+    bound = None
+    for S in RUNGS:
+        v = lad[S]
+        if len(v) == paths and sum(r["G1"] for r in v) >= DETECT * paths:
+            bound = S
+            break
+    out["bound"] = bound
+    for c in ("G2null", "G2real"):
+        v = [r for k, rr in by.items() if k[0] == c for r in rr]
+        out[c + "_rate"] = sum(r["G2"] for r in v) / len(v) if v else None
+    null_ok = out["G1_null_rate"] is not None and out["G1_null_rate"] <= NULL_MAX
+    g2null_ok = out["G2null_rate"] is None or out["G2null_rate"] <= NULL_MAX
+    out["real_read_allowed"] = bool(null_ok and g2null_ok and bound is not None and bound < STOP_BOUND
+                                    and out["G2null_rate"] is not None)
+    return out
+
+
+def run_controls(out_path=None, paths=CTRL_PATHS, pw=None, draws=CTRL_DRAWS, path=None):
+    """Resumable runner: appends one JSON line per path; skips (control, S, path) already present."""
+    out_path = out_path or os.path.join(OUT_DIR, "CARRY1_controls_run.jsonl")
+    rates, _ = load_rates()
+    inputs = ctrl_inputs(rates, path=path)
+    done = []
+    if os.path.exists(out_path):
+        with open(out_path) as f:
+            done = [json.loads(x) for x in f if x.strip()]
+    for phase in (0, 1):
+        bound = summarize(done, paths)["bound"] if phase else None
+        if phase and (bound is None or bound >= STOP_BOUND):
+            break
+        for control, S, truth in control_plan(bound):
+            if phase == 1 and control not in ("G2null", "G2real"):
+                continue
+            have = {r["path"] for r in done if r["control"] == control and r["S"] == S}
+            for k in range(paths):
+                if k in have:
+                    continue
+                row = run_path(inputs, rates, control, k, S, truth, pw=pw, draws=draws)
+                with open(out_path, "a", newline="\n") as f:
+                    f.write(json.dumps(row, sort_keys=True) + "\n")
+                done.append(row)
+            print(control, S, "done", flush=True)
+    return summarize(done, paths)
+
+
 def rates_report(out_dir=OUT_DIR):
     """Step 1 run: coverage, sign flips (P2), fills, P17 for every CARRY1 pair. Rates only, no returns read."""
     rates, fills = load_rates()
@@ -411,5 +564,7 @@ if __name__ == "__main__":
         rep, path = rates_report()
         print(json.dumps(rep, indent=1, sort_keys=True))
         print("written", path)
+    elif len(sys.argv) > 1 and sys.argv[1] == "controls":
+        print(json.dumps(run_controls(), indent=1, sort_keys=True))
     else:
-        print("usage: python tools/carry1.py rates")
+        print("usage: python tools/carry1.py rates | controls")

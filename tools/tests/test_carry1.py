@@ -1,6 +1,7 @@
 """Tests for tools/carry1.py, step 1: rates and signal (CARRY1 criteria §2-§3, A3.2, A4.2, A5.2, A5.3).
 Synthetic rate files only; each guard has a test that fails when the guard is disabled."""
 import hashlib
+import math
 import os
 import sys
 import tempfile
@@ -315,6 +316,103 @@ class TestGates(unittest.TestCase):
 
     def test_confirmation_agreement(self):
         self.assertEqual(C.AGREE, {3: 2, 5: 3})
+
+
+class TestControls(unittest.TestCase):
+    """Step 4 (§7, Amendment 7) on synthetic inputs."""
+
+    def setup(self, F=0.01 / 252, V=0.0, n=6):
+        t = np.array([20200302, 20200303, 20200304, 20200305, 20200306, 20200309][:n])
+        rates = {"EUR": {}, "USD": {}}
+        for i in range(8):
+            mi = 2019 * 12 + 11 + i
+            rates["EUR"][mi], rates["USD"][mi] = 3.0, 1.0           # d = +2, long
+        dates = [C._date(x) for x in t]
+        nn = np.array([1] + [(b - a).days for a, b in zip(dates, dates[1:])], dtype=float)
+        inp = dict(t=t, rv=np.full(len(t), V), FH=np.full(len(t), F), FE=np.full(len(t), F), d=np.full(len(t), 2.0),
+                   sg=np.ones(len(t)), n=nn, price=1.2, spread=0.0001, first=int(t[0]), last=int(t[-1]))
+        return inp, rates
+
+    def test_premium_c_known_answer(self):
+        inp, _ = self.setup(F=0.04 / 252)
+        V = np.full(6, 0.0001)
+        self.assertAlmostEqual(C.premium_c(inp, 0.5, V), 0.5 * math.sqrt(0.0001) / math.sqrt(252), places=15)
+
+    def test_premium_c_varying_sizes(self):                      # A7.3 with two sizes 0.5 and 1.0
+        inp, _ = self.setup(n=2)
+        inp["FH"] = np.array([0.04 / 252, 0.01 / 252])
+        V = np.array([1e-4, 4e-4])
+        exp = 0.5 * math.sqrt((0.25 * 1e-4 + 1.0 * 4e-4) / 2) / (math.sqrt(252) * 0.75)
+        self.assertAlmostEqual(C.premium_c(inp, 0.5, V), exp, places=15)
+
+    def test_null_drift_cancels_carry(self):                    # A7.2: zero variance -> gross AH = 0 exactly-ish
+        inp, rates = self.setup()
+        _, gross = C.sim_pair(inp, rates, "EURUSD", np.random.default_rng(0), 0.0, "rv")
+        np.testing.assert_allclose(gross, 0.0, atol=1e-15)
+
+    def test_premium_sign_and_size(self):                       # A7.3: gross AH = |w| c per day when V = 0
+        inp, rates = self.setup(F=0.04 / 252)
+        V = np.full(6, 0.0001)
+        c = C.premium_c(inp, 0.6, V)
+        inp["rv"] = np.zeros(6)
+        inp2 = dict(inp)
+        _, gross = C.sim_pair(inp2, rates, "EURUSD", np.random.default_rng(0), 0.6, "rv")
+        c0 = C.premium_c(inp2, 0.6, inp2["rv"])               # V = 0 -> c = 0
+        self.assertEqual(c0, 0.0)
+        self.assertGreater(c, 0)
+        inp3 = dict(inp, sg=-np.ones(6), d=np.full(6, -2.0))
+        rates3 = {"EUR": {k: 1.0 for k in rates["EUR"]}, "USD": {k: 3.0 for k in rates["USD"]}}
+        inp3["rv"] = V
+        net, g = C.sim_pair(inp3, rates3, "EURUSD", np.random.default_rng(1), 0.6, "rv")
+        self.assertTrue(all(x[2] < 0 for x in net["arms"]["AH"]))   # short when d < 0
+
+    def test_premium_direction_in_mean(self):                   # planted premium raises the AH mean, null leaves it ~0
+        inp, rates = self.setup(F=0.0001)
+        inp["rv"] = np.full(6, 1e-12)
+        _, g0 = C.sim_pair(inp, rates, "EURUSD", np.random.default_rng(2), 0.0, "rv")
+        _, g1 = C.sim_pair(inp, rates, "EURUSD", np.random.default_rng(2), 1.0, "rv")
+        self.assertGreater(np.mean(g1), np.mean(g0) + 1e-9)
+
+    def test_g2null_uses_ewma_truth(self):
+        inp, rates = self.setup()
+        inp["rv"] = np.full(6, 1.0)                              # would explode the path if used
+        inp["FE"] = np.zeros(6) + 1e-20
+        net, _ = C.sim_pair(inp, rates, "EURUSD", np.random.default_rng(3), 0.0, "FE")
+        self.assertTrue(all(abs(x[1]) < 1e-3 for x in net["arms"]["AE"]))
+
+    def test_plan_and_pa(self):
+        self.assertEqual([c for c, _, _ in C.control_plan()], ["null"] + ["ladder"] * 5)
+        self.assertEqual([c for c, _, _ in C.control_plan(0.6)][-2:], ["G2null", "G2real"])
+        self.assertEqual(len(C.control_plan(0.8)), 6)                    # P-a: no G2 controls at bound 0.8
+
+    def rows(self, null_pass, ladder, g2null=None, paths=10):
+        r = [dict(control="null", S=0.0, path=k, G1=k < null_pass, gross_sharpe_AH={"A": 0.0}) for k in range(paths)]
+        for S, npass in zip(C.RUNGS, ladder):
+            r += [dict(control="ladder", S=S, path=k, G1=k < npass, gross_sharpe_AH={"A": S}) for k in range(paths)]
+        if g2null is not None:
+            r += [dict(control="G2null", S=0.4, path=k, G2=k < g2null) for k in range(paths)]
+            r += [dict(control="G2real", S=0.4, path=k, G2=k < 2) for k in range(paths)]
+        return r
+
+    def test_summarize_bound_and_decision(self):
+        s = C.summarize(self.rows(1, [2, 8, 9, 10, 10], g2null=1), paths=10)
+        self.assertEqual(s["bound"], 0.4)
+        self.assertTrue(s["real_read_allowed"])
+        self.assertAlmostEqual(s["P18_mean_gross_sharpe"]["0.6"], 0.6)
+        s = C.summarize(self.rows(1, [2, 7, 7, 8, 10], g2null=1), paths=10)
+        self.assertEqual(s["bound"], 0.8)
+        self.assertFalse(s["real_read_allowed"])                         # P-a: bound >= 0.8
+        s = C.summarize(self.rows(2, [9, 10, 10, 10, 10], g2null=1), paths=10)
+        self.assertEqual(s["G1_null_rate"], 0.2)
+        self.assertFalse(s["real_read_allowed"])                         # null control fails
+        s = C.summarize(self.rows(0, [9, 10, 10, 10, 10], g2null=2), paths=10)
+        self.assertFalse(s["real_read_allowed"])                         # G2 null fails
+        s = C.summarize(self.rows(0, [9, 10, 10, 10, 10]), paths=10)
+        self.assertFalse(s["real_read_allowed"])                         # G2 controls not run yet
+
+    def test_seed_rule(self):
+        self.assertEqual(C.PATH_SEED, 20261203)
+        self.assertEqual(C.CTRL_ID, {"null": 0, "G2null": 6, "G2real": 7})
 
 
 if __name__ == "__main__":

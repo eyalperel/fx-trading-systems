@@ -282,3 +282,16 @@ spread), its return counts, and it is flagged.
 - **A8.3 p-value.** p = share of draws with D* - D >= D (ties count against), plus draws in which a pair has no
   resampled date (G1) or fewer than 2 (G2, Sharpe undefined); VOL1 A3.4 pattern.
 - **A8.4 Sharpe.** Annualised mean / sd (ddof 1) x sqrt(252), on net daily returns.
+
+### Amendment 9 (2026-12-03): control run order and predictions (step 4, before the control run)
+
+- **A9.1 Order.** C-G1-null and the ladder (200 paths each) first; the bound is read from them; C-G2-null and C-G2-real run
+  at the bound rung only if a bound < 0.8 exists (P-a: otherwise no real read, so the G2 controls are moot). The real
+  read is allowed only if `summarize` reports G1 null <= 10%, G2 null <= 10%, a bound < 0.8 (§7).
+- **A9.2 Runner.** `python tools/carry1.py controls`: one JSON line per path in
+  `analysis/carry1/results/CARRY1_controls_run.jsonl`, resumable (a path already present is skipped); Politis-White from
+  arch on each path's pooled series (VOL1 A3.5); 2,000 draws (A7.7). (b) VM timing with a block-length stand-in: one path
+  0.2-0.45 s.
+- **Predictions (c), committed before the run:** P5 (bound) and P6 (C-G2-real power < 30%, 80%) as committed; P18 as
+  committed; P19 C-G1-null passes <= 10% of paths, 90% (expected near 0: costs make the null mean negative);
+  P20 C-G2-null passes <= 10% of paths, 85%; P21 the run completes without a guard firing, 85%.
