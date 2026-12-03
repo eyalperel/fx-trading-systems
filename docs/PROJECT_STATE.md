@@ -2,7 +2,7 @@
 
 **As of:** 2026-12-03 (**N10: A1, per-pair FX carry volatility-scaled by H; data check PASS** (monthly OECD 3-month
 interbank rates on FRED, 8 of 8 currencies; BIS daily policy rates as cross-check only, with breaks; `docs/research/N10_CarryDataCheck.md`); first pre-registration decision R-a (rate source); next: the carry pre-registration, one
-decision at a time; before that: **VOL1 C1 PASS: H confirmed on 5 held-out USD majors** (`d636862` .. C1 run): frozen H (run-1 fits,
+decision at a time (**done: CARRY1 pre-registered**, 8 decisions; next: open readings O1-O7, then controls); before that: **VOL1 C1 PASS: H confirmed on 5 held-out USD majors** (`d636862` .. C1 run): frozen H (run-1 fits,
 F-b levels) beats EWMA by 16.2% QLIKE on GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD, 5 of 5, p < 1e-4; Amendments 13 (freeze),
 14 (data sources), 15 (conflicting repeated M1 records); one confirmation run, every guard passed; tools 409 OK; VOL1 closed
 (`docs/research/FINDINGS5_VOL1.md`); merged; **N9: (a) packaged as the portfolio piece** (`docs/research/VOL1_SUMMARY.md`); next: decision N10; before that: **VOL1 read 1: G1 PASS, G2 FAIL -> frozen H** (`a1ce942` .. `9ec5796`): log-HAR beats EWMA 0.94 by
@@ -641,7 +641,9 @@ file's first rows exactly.
    deposit rate, CH 2019). Record `docs/research/N10_CarryDataCheck.md`; constraints carried from
    `Swap_Cost_Modelling_Open.md` (carry vs trend confound, an unwind inside the window, NNFX framework change).
    **R-a (user: as recommended):** OECD 3-month interbank monthly = signal and accrual; BIS daily = cross-check.
-   **Next: carry pre-registration, one decision at a time; data download only after the decisions that govern it.**
+   **CARRY1 pre-registered 2026-12-03** (`docs/preregistration/CARRY1_FXCarry_Criteria.md`; decisions 1-8 R-a, Q-a,
+   S-a + L-2, V1-a + V2 + V3, K1-a + K2-a, G-b + paired Sharpe G2, controls + P-a, C-a; user: as recommended on each).
+   **Next: open readings O1-O7 as amendments, then the build (rates download, returns, controls before any real read).**
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template

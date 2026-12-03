@@ -1,0 +1,143 @@
+# CARRY1 — Per-pair FX carry, volatility-scaled by H: pre-registered criteria
+
+**Date:** 2026-12-03. **Branch:** `carry1-prereg` (from `main` `b51345b`; N10 record `5a7b15e`).
+**Decided in the planning chat, one point at a time, each "as recommended" by the user.**
+Labels: (a) the source states, (b) measured, (c) inference. Open readings (§12) are settled by dated amendments
+**before** the code that depends on them; nothing here is changed after a read.
+
+## 1. Purpose
+
+Decision N10: the project found no directional price-timing edge on the dev set (FINDINGS 1-4) and has a confirmed
+volatility forecaster H (VOL1, FINDINGS5). CARRY1 asks whether a premium that does not depend on timing price,
+per-pair FX carry, earns a return net of costs on the dev pairs when sized by H (G1), and whether sizing by H beats
+sizing by EWMA (G2). (c) A carry rule departs from NNFX's direction-agnostic design: a framework change, recorded as one
+(`docs/research/Swap_Cost_Modelling_Open.md`).
+
+## 2. Rates (decision 1: R-a)
+
+- Signal and accrual: OECD Main Economic Indicators, 3-month interbank rate, monthly, via FRED, series
+  `IR3TIB01<cc>M156N` for USD, EUR (euro area 19), JPY, AUD; confirmation adds GBP, CHF, CAD, NZD
+  (`docs/research/N10_CarryDataCheck.md`).
+- Cross-check only: BIS central bank policy rates, daily (WS_CBPOL), with its documented breaks (JP no-policy periods,
+  EA MRO vs deposit rate, CH 2019). Not used in any gate.
+- Downloaded once, after this file is committed; vintage date and sha256 recorded (O3).
+
+## 3. Signal (decision 3: S-a, L-2)
+
+- Pair B/Q: differential d_m = r_B - r_Q (month-m OECD averages, % per year).
+- Direction on every day of month m: sign(d_{m-2}) (long the higher-yielding currency). L-2: the month m-2 value is
+  certainly published by the start of month m (b: FRED's JP table updated 2026-03-16 ended at 2026-02).
+- d_{m-2} = 0 exactly: flat (O4 if it occurs).
+- No size information from |d| (S-b not taken).
+
+## 4. Scaling and arms (decision 4: V1-a, V2, V3)
+
+- Window: each pair's VOL1 out-of-sample forecast dates only (b): AUD/USD 2005-11-10 .. 2026-05-29 (5,325 days),
+  EUR/USD 2008-11-12 .. 2026-05-29 (4,547), EUR/JPY 2013-11-06 .. 2026-01-15 (3,146),
+  `analysis/vol1/results/VOL1_real_forecasts.csv`. (c) Only AUD/USD contains the 2008 unwind; stated in the write-up.
+- Arms, all on the same dates:
+  - **AH**: scaled by frozen H (`F_H`), primary (G1).
+  - **AE**: scaled by EWMA 0.94 (`F_B2`), comparator (G2).
+  - **AU**: constant notional, descriptive only, no gate.
+- Weight for target day t: w_t = TARGET / sqrt(252 F_t), F_t the forecast of day t's RV made at the close of t-1;
+  TARGET = 0.10 per year per pair; |w| capped at CAP = 4 (equity notional); AU: w = 1. Named constants.
+- Rebalanced every day at 17:00 New York (VOL1 day boundary), costs on turnover. H is not changed, refitted or
+  extended (V1-b not taken).
+
+## 5. Returns and costs (decision 5: K1-a, K2-a)
+
+- Daily net return per pair and arm = w_t x (sign x spot return_t + accrual_t) - spread cost_t, as a fraction of
+  notional (exact definitions: O1, O2).
+- **Spread (K1-a):** asset-list spread (`config/assets/AssetsNNFX_FX.csv`), charged on |w_t - w_{t-1}| (and on the full
+  |w| at a sign flip); verdict at spread x2, x1 reported.
+- **Swap (K2-a):** accrual_t = (sign x d_m - MARKUP) x (calendar days covered by day t) / 365, d_m the current month's
+  value (realised income, not a signal). MARKUP = the largest implied markup among the 3 dev pairs from the asset list's
+  RollLong / RollShort, by m = -(RL + RS) / 2 in % per year after the unit conversion settled in O5 (c, before O5:
+  ~0.86% per year, EUR/USD). One constant for every pair and year. Gross (MARKUP = 0) reported. (c) 2025 markups say
+  nothing about 2005-2015.
+
+## 6. Gates (decisions 2 and 6: Q-a, G-b)
+
+- **G1 (AH):** pooled mean daily net return, equal weight over the 3 pairs on the union of dates (a pair contributes on
+  its own dates; VOL1 A3.3 pattern), > 0 one-sided at 5% by circular block bootstrap **and** per-pair net mean > 0 on
+  >= 2 of 3 pairs.
+- **G2 (only if G1 passes):** annualised Sharpe(AH) - Sharpe(AE), pooled, > 0 one-sided at 5% by a paired circular
+  block bootstrap (same index draws for both arms) **and** > 0 on >= 2 of 3 pairs.
+- Bootstrap: VOL1 machinery (circular, Politis-White length, floor 22, own numpy draws, fresh
+  `default_rng(20261130)` per comparison, p without +1; VOL1 A3.3-A3.6, A6.1).
+
+## 7. Controls — run before any real read (decision 7, P-a)
+
+Simulated spot returns on the real dates with true daily variance = the real 5-minute RV of that day (VOL1 RV files),
+real signal, weights (H, EWMA forecasts), differentials and costs. (c) Keeps H's real relation to the variance; reveals
+no direction. 200 paths per control, seeds per path (O6).
+
+| Control | Truth | Required |
+|---|---|---|
+| C-G1-null | spot drift cancels the differential (zero expected return before costs) | G1 passes <= 10% |
+| C-G1-ladder | planted premium = annual Sharpe of AH 0.2 / 0.4 / 0.6 / 0.8 / 1.0 | bound = smallest rung >= 80% passes |
+| C-G2-null | true variance = EWMA's forecast (EWMA scaling optimal) | G2 passes <= 10% |
+| C-G2-real | real RV truth, premium at the G1 bound | G2 power reported, no pass / fail |
+
+1,600 paths. **P-a:** a failed null control stops the study for a fix (amendment); **G1 bound >= 0.8 -> no real read**,
+decision N11 (wider dev set or stop). The real read runs only with both nulls passed and a bound < 0.8.
+
+## 8. Confirmation (decision 8: C-a)
+
+- Frozen system = AH (and AE if G2 passed) with every constant in this file; freeze by amendment before any data for
+  the confirmation pairs is read for returns.
+- Markets: GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD on their VOL1 confirmation forecast dates
+  (`analysis/vol1/results/confirm/VOL1_confirm_forecasts.csv`; b: four from 2005-11, NZD/USD 2013-11 .. 2026-01).
+- Rule: G1's rule with >= 3 of 5; G2 only if G2 passed on dev; one run.
+- Disclosure: VOL1 used these majors once, for squared returns only; (c) the sign of their returns was never read.
+- Crosses, XAU, XAG, WTI stay untouched.
+
+## 9. What a result leads to
+
+- Controls fail or bound >= 0.8: no real read; N11.
+- G1 FAIL: carry on these pairs not supported at the bound; recorded; N11.
+- G1 PASS, G2 FAIL: freeze AH, confirm (§8); H's role reported as risk control only.
+- G1 and G2 PASS: freeze AH (and AE as comparator), confirm both.
+- Confirmation PASS: a premium-bearing, volatility-managed system on 8 pairs; next: forward test design.
+
+## 10. Predictions (all (c), committed before any run)
+
+| Id | Prediction | P |
+|---|---|---|
+| P1 | O5: asset-list rollover is per 10,000 base units per day, account currency | 70% |
+| P2 | Sign flips of d_{m-2} per dev pair over the window <= 6 | 75% |
+| P3 | Cap binds on < 1% of days (each pair) | — (point) |
+| P4 | corr(w_AH, w_AE) daily > 0.9 on each pair | — (point) |
+| P5 | G1 bound: 0.2 / 0.4 / 0.6 / >= 0.8 | 5 / 30 / 40 / 25% |
+| P6 | C-G2-real power < 30% | 80% |
+| P7 | G1 pass (G-b), if read | 25% |
+| P8 | Pooled G1 alone significant, if read | 40% |
+| P9 | AUD/USD net mean > 0 / EUR/USD > 0 / EUR/JPY > 0 | 75 / 45 / 45% |
+| P10 | G2 pass, if reached | 10% |
+| P11 | Confirmation >= 3 of 5, if reached | 55% |
+| P12 | Markup cost over the window ~0.5-0.9% per year of notional | — (point) |
+
+## 11. Guards (seen to fire before the real run)
+
+Rate series missing a month inside a window; a forecast row missing or F <= 0 (VOL1 A3.1); weight above CAP before
+capping counted; a signal month later than m-2 (look-ahead guard, planted); hashes of the forecast CSVs and rate files
+match the record; prediction record committed before the run; no second real run.
+
+## 12. Open readings (amendments before the code that needs them)
+
+- O1 Spot return: 17:00 New York close-to-close from the M1 data (`r1_data` bars) vs another price; ask / bid / mid.
+- O2 Pair orientation and P&L currency (quote-currency return as a fraction of notional; EUR conversion ignored or not).
+- O3 Download method, vintage, sha256, and the treatment of OECD revisions.
+- O4 d = 0 and missing-month handling.
+- O5 Zorro 3.11 RollLong / RollShort units (manual `C:/Zorro/manual_311`), then the markup formula's conversion.
+- O6 Simulation details: Gaussian draws, per-path seeds, planted premium as a drift in return units, union-of-dates.
+- O7 Weekend / holiday accrual mapping to VOL1's folded days.
+
+## Counts
+
+Full-strategy variants before CARRY1: 2. CARRY1 adds 3 arms (AH gated, AE gated if reached, AU descriptive).
+Confirmation: USD majors second use (first for returns' sign); crosses, XAU, XAG, WTI untouched.
+
+## Amendments
+
+(none yet)
