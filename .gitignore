@@ -1,5 +1,7 @@
 # Trading Data - too large for Git
-data/
+data/*
+# CARRY1 A3.1: small rate files are committed
+!data/rates/
 *.t6
 *.t1
 *.t8
