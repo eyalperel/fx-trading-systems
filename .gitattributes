@@ -1,2 +1,7 @@
 # VOL1 result files are hashed in the run records: keep them byte-exact (no CRLF conversion on Windows checkout)
 analysis/vol1/results/** -text
+# CARRY1: rate files (hashed in MANIFEST.md), run records and results (hashed in the run headers / docs), and the
+# code hashed at the real run: keep byte-exact (no CRLF conversion on Windows checkout)
+data/rates/** -text
+analysis/carry1/** -text
+tools/carry1.py -text
