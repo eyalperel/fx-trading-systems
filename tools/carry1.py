@@ -3,6 +3,7 @@
 Step 1: rates and signal. Step 2: positions, returns, costs per pair and arm (Amendment 6).
 Step 3: gates G1 / G2 (§6) on VOL1's circular block bootstrap (tools/vol1.py: block_length, _circ_window; A3.3-A3.6).
 Step 4: controls (§7, Amendment 7): simulated spot paths through the same pair_returns / g1 / g2 code.
+Step 5: the one real dev read (Amendment 10): closes from M1 by VOL1's day construction, guards, G1 (G2 if G1 passes).
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / amendment item):
@@ -538,6 +539,156 @@ def run_controls(out_path=None, paths=CTRL_PATHS, pw=None, draws=CTRL_DRAWS, pat
     return summarize(done, paths)
 
 
+# ---- step 5: the real dev read (Amendment 10) ------------------------------------------------------------------------
+FORECAST_SHA = "1f935a2b66a419a76433bdb1c04f31c845c22eb59c5733ce4d6258c1813b0b17"   # VOL1_real_run.json forecasts_csv
+ASSETS_SHA = "35ed8044e4b9b17b1c1d7b53cb1408fa5948c2cb8051cd7aa456e192500ab8e5"     # config/assets at ca9d740
+VOL1_RES = os.path.join(ROOT, "analysis", "vol1", "results")
+REAL_JSON = os.path.join(OUT_DIR, "CARRY1_real_run.json")
+REAL_CSV = os.path.join(OUT_DIR, "CARRY1_real_daily.csv")
+CODE = [os.path.join(HERE, f) for f in ("carry1.py", "vol1.py", "r1_data.py")]
+FREEZE_HASH = None                                           # §8: set by the freeze amendment's commit, never otherwise
+
+
+def check_pair(pair, freeze_hash=None):
+    """§8 guard: no confirmation pair's closes are built before a CARRY1 freeze is recorded and passed."""
+    if pair in CONF and (FREEZE_HASH is None or freeze_hash != FREEZE_HASH):
+        raise PermissionError("%s is a CARRY1 confirmation pair: no freeze recorded / passed (§8)" % pair)
+
+
+def closes(pair, history, freeze_hash=None):
+    """A2.1: [(ymd, close)] per VOL1 FX day = the last interval price of the day (= close of its last M1 record)."""
+    check_pair(pair, freeze_hash)
+    V = _vol1()
+    return closes_from_m1(V.D.load_m1(history, stem=pair, years=V.FX_YEARS[pair]))
+
+
+def closes_from_m1(m1):
+    """Pure part of closes(): VOL1 fx_intervals (A1.2 order: weekend-dated records out, holidays folded), last price
+    of each day."""
+    V = _vol1()
+    iv = V.fx_intervals(m1)
+    day, p = iv["day"], iv["p"]
+    last = np.r_[day[1:] != day[:-1], True]
+    return [(int(V.D.ymd_int(d)), float(c)) for d, c in zip(day[last], p[last])]
+
+
+def check_days(pair, days, res=VOL1_RES):
+    """A10.3 guard: the closes' days are exactly the days of VOL1_RV_<pair>.csv (same construction)."""
+    with open(os.path.join(res if pair in DEV else os.path.join(res, "confirm"), "VOL1_RV_%s.csv" % pair)) as f:
+        want = [int(r["ymd"]) for r in csv.DictReader(f)]
+    got = [d for d, _ in days]
+    if got != want:
+        raise DayError("%s: close days differ from VOL1_RV days (%d vs %d)" % (pair, len(got), len(want)))
+
+
+def forecasts(pair, path=None):
+    out = {}
+    with open(path or (FORECASTS_DEV if pair in DEV else FORECASTS_CONF), newline="") as f:
+        for r in csv.DictReader(f):
+            if r["market"] == pair:
+                out[int(r["t1"])] = (float(r["F_H"]), float(r["F_B2"]))
+    return out
+
+
+def check_sha(path, want, what):
+    got = sha256(path)
+    if got != want:
+        raise RateError("A10.3 guard: %s sha256 %s != recorded %s" % (what, got[:16], want[:16]))
+    return got
+
+
+def _git(cwd, *args):
+    import subprocess
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+
+
+def check_committed(path):
+    """A10.3 guard: tracked by git, no staged or unstaged change. Returns (sha256, HEAD)."""
+    d, name = os.path.split(os.path.abspath(path))
+    if not os.path.isfile(path):
+        raise FileNotFoundError("A10.3 guard: %s does not exist" % path)
+    if _git(d, "ls-files", "--error-unmatch", name).returncode != 0:
+        raise PermissionError("A10.3 guard: %s is not tracked by git" % path)
+    st = _git(d, "status", "--porcelain", "--", name)
+    if st.returncode != 0 or st.stdout.strip():
+        raise PermissionError("A10.3 guard: %s has uncommitted changes" % path)
+    return sha256(path), _git(d, "rev-parse", "HEAD").stdout.strip()
+
+
+def check_fresh(path):
+    if os.path.exists(path):
+        raise FileExistsError("A10.3 guard: %s exists; the real run is done once (a rerun needs an amendment)" % path)
+
+
+def describe(arms_out):
+    """Per arm: days, mean daily net, annualised mean, Sharpe, mean |w|, mean |dw|."""
+    out = {}
+    for a, rows in arms_out.items():
+        x = np.array([r[1] for r in rows])
+        w = np.array([r[2] for r in rows])
+        out[a] = dict(days=len(x), mean=float(x.mean()), ann_mean=float(x.mean() * ANN), sharpe=sharpe(x),
+                      mean_abs_w=float(np.abs(w).mean()), mean_abs_dw=float(np.abs(np.diff(w)).mean()))
+    return out
+
+
+def real_read(pair_days, rates, pw=None, draws=BOOT_DRAWS, pairs=DEV, spreads=None):
+    """Pure core of the real read on given closes: nets at x2 (verdict), x1 and gross; G1 on AH x2; G2 if G1 passes."""
+    res = {"pairs": {}}
+    sa, se = {}, {}
+    for pair in pairs:
+        first, last = window(pair)
+        fc = forecasts(pair)
+        sp = (spreads or {}).get(pair) or asset_row(pair)[1]
+        runs = {"x2": pair_returns(pair_days[pair], fc, first, last, rates, pair, sp, mult=2),
+                "x1": pair_returns(pair_days[pair], fc, first, last, rates, pair, sp, mult=1),
+                "gross": pair_returns(pair_days[pair], fc, first, last, rates, pair, 0.0, markup=0.0)}
+        res["pairs"][pair] = dict(window=[first, last], counts=runs["x2"]["counts"],
+                                  **{k: describe(v["arms"]) for k, v in runs.items()})
+        ah, ae = runs["x2"]["arms"]["AH"], runs["x2"]["arms"]["AE"]
+        sa[pair] = (np.array([r[0] for r in ah]), np.array([r[1] for r in ah]))
+        se[pair] = (np.array([r[0] for r in ae]), np.array([r[1] for r in ae]))
+        res["pairs"][pair]["_daily"] = runs["x2"]["arms"]
+    r1 = g1(sa, draws=draws, pw=pw)
+    res["G1"] = {k: v for k, v in r1.items() if k != "Dstar"}
+    res["G2"] = None
+    if r1["passed"]:
+        r2 = g2(sa, se, draws=draws, pw=pw)
+        res["G2"] = {k: v for k, v in r2.items() if k != "Dstar"}
+    return res
+
+
+def main_real(record, history):
+    """A10: guards first (outputs absent, record + code committed, input hashes, close days = VOL1 days), then the read."""
+    check_fresh(REAL_JSON)
+    check_fresh(REAL_CSV)
+    rec_sha, head = check_committed(record)
+    code = {os.path.basename(p): check_committed(p)[0] for p in CODE}
+    shas = dict(forecasts=check_sha(FORECASTS_DEV, FORECAST_SHA, "VOL1_real_forecasts.csv"),
+                assets=check_sha(ASSETS, ASSETS_SHA, "AssetsNNFX_FX.csv"))
+    rates, fills = load_rates()
+    pair_days = {}
+    for pair in DEV:
+        pair_days[pair] = closes(pair, history)
+        check_days(pair, pair_days[pair])
+    res = real_read(pair_days, rates)
+    with open(REAL_CSV, "w", newline="\n") as f:
+        f.write("pair,arm,ymd,net_x2,w\n")
+        for pair in DEV:
+            for a in ARMS:
+                for ymd, net, w in res["pairs"][pair]["_daily"][a]:
+                    f.write("%s,%s,%d,%.17g,%.17g\n" % (pair, a, ymd, net, w))
+    for pair in DEV:
+        del res["pairs"][pair]["_daily"]
+    res["header"] = dict(record=record.replace("\\", "/"), record_sha256=rec_sha, head=head, code_sha256=code,
+                         inputs=shas, fills=[[c, mi_str(m), mi_str(x)] for c, m, x in fills], draws=BOOT_DRAWS,
+                         seed=BOOT_SEED, markup=MARKUP, target=TARGET, cap=CAP, daily_csv_sha256=sha256(REAL_CSV))
+    with open(REAL_JSON, "w", newline="\n") as f:
+        json.dump(res, f, indent=1, sort_keys=True, default=float)
+        f.write("\n")
+    print(json.dumps({k: res[k] for k in ("G1", "G2")}, indent=1, sort_keys=True, default=float))
+    print("written", REAL_JSON, sha256(REAL_JSON))
+
+
 def rates_report(out_dir=OUT_DIR):
     """Step 1 run: coverage, sign flips (P2), fills, P17 for every CARRY1 pair. Rates only, no returns read."""
     rates, fills = load_rates()
@@ -566,5 +717,7 @@ if __name__ == "__main__":
         print("written", path)
     elif len(sys.argv) > 1 and sys.argv[1] == "controls":
         print(json.dumps(run_controls(), indent=1, sort_keys=True))
+    elif len(sys.argv) > 2 and sys.argv[1] == "real":
+        main_real(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "C:/Zorro/History")
     else:
-        print("usage: python tools/carry1.py rates | controls")
+        print("usage: python tools/carry1.py rates | controls | real <record.md> [history]")

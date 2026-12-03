@@ -295,3 +295,27 @@ spread), its return counts, and it is flagged.
 - **Predictions (c), committed before the run:** P5 (bound) and P6 (C-G2-real power < 30%, 80%) as committed; P18 as
   committed; P19 C-G1-null passes <= 10% of paths, 90% (expected near 0: costs make the null mean negative);
   P20 C-G2-null passes <= 10% of paths, 85%; P21 the run completes without a guard firing, 85%.
+
+### Amendment 10 (2026-12-03): control results, decision X-a, step 5 (the one real dev read)
+
+**A10.1 Controls (b)** (`3ad0e56`, `analysis/carry1/results/CARRY1_controls_run.jsonl`, sha256 `83eff155…0127`; 1,600 paths,
+no guard fired): C-G1-null 0 / 200 (median p 0.87; mean daily net -0.6 bp, costs); ladder 0.2 / 0.4 / 0.6 / 0.8 / 1.0:
+11.5 / 53.5 / 94.5 / 100 / 100% -> **bound 0.6**; calibration 0.199 / 0.413 / 0.604 / 0.805 / 0.985 (P18 met);
+C-G2-null 0 / 200; C-G2-real power 0 / 200. P5 (modal bucket 0.6), P6, P18, P19, P20, P21 met. Real read allowed (§7).
+Control draws: 1,600 paths.
+
+**A10.2 G2 diagnostic and decision X-a.** (b) On C-G2-real, Sharpe(AH) - Sharpe(AE) net was negative on 99% of paths
+(mean -0.045, sd 0.019). A diagnostic on 20 of the same seeded paths (VM, after the run, not a gate): before costs +0.011,
+net -0.042; mean |dw| AH 0.093 vs AE 0.015. (c) Daily rebalancing turns H's more reactive weights into spread cost; as
+registered G2 cannot pass. **Decision X-a (user, 2026-12-03):** read as registered; G2 unchanged; the turnover finding is
+a lead for a later, separately pre-registered study (CARRY2: H-scaling with a rebalancing band), not a change here.
+
+**A10.3 Step 5 run and guards.** `python tools/carry1.py real analysis/carry1/CARRY1_real_run_prediction.md
+[C:/Zorro/History]`, once. Guards (each seen to fail its test when disabled, except the "tracked" check, which is
+redundant with the uncommitted-change check: an untracked file shows in `git status`): outputs
+`CARRY1_real_run.json` / `CARRY1_real_daily.csv` must not exist; the prediction record and `carry1.py`, `vol1.py`,
+`r1_data.py` tracked and unmodified (sha256 + HEAD in the header); VOL1 forecast CSV sha256 `1f935a2b…0b17` (=
+`VOL1_real_run.json`), asset list sha256 `35ed8044…e5`, rate files by MANIFEST; closes by VOL1's `fx_intervals` (A2.1), the
+days equal to `VOL1_RV_<pair>.csv`'s days; no confirmation pair before a CARRY1 freeze (`FREEZE_HASH`). Order: nets at x2
+(verdict), x1 and gross for every pair and arm; G1 on AH x2 (10,000 draws, `default_rng(20261130)`, Politis-White via
+arch); G2 only if G1 passes. Daily x2 nets written to `CARRY1_real_daily.csv`.

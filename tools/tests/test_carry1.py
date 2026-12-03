@@ -415,5 +415,103 @@ class TestControls(unittest.TestCase):
         self.assertEqual(C.CTRL_ID, {"null": 0, "G2null": 6, "G2real": 7})
 
 
+class TestRealRead(unittest.TestCase):
+    """Step 5 (Amendment 10): guards and the pure core, on synthetic prices only."""
+
+    def test_closes_last_price_of_vol1_day(self):
+        import datetime as dt
+        D = C._vol1().D
+        recs = [(2020, 3, 2, 18, 0, 0, 1.0), (2020, 3, 3, 10, 0, 0, 1.25), (2020, 3, 3, 18, 0, 0, 1.5),
+                (2020, 3, 4, 12, 0, 0, 1.75)]   # float32-exact (.t6 prices are float32)
+        a = np.zeros(len(recs), dtype=D.REC_DT)
+        for i, (y, mo, d, hh, mi, ss, px) in enumerate(recs):
+            a["t"][i] = D.dt_to_ole(dt.datetime(y, mo, d, hh, mi, ss, tzinfo=D.NY).astimezone(D.UTC))
+            a["h"][i] = a["l"][i] = a["o"][i] = a["c"][i] = px
+        self.assertEqual(C.closes_from_m1(a), [(20200303, 1.25), (20200304, 1.75)])
+
+    def test_confirmation_pair_refused_before_freeze(self):
+        self.assertIsNone(C.FREEZE_HASH)
+        with self.assertRaises(PermissionError):
+            C.closes("GBPUSD", "nowhere")
+        C.check_pair("EURUSD")                                   # dev passes
+
+    def test_check_days_guard(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "VOL1_RV_EURUSD.csv"), "w", newline="\n") as f:
+                f.write("ymd,rv\n20200303,1\n20200304,1\n")
+            C.check_days("EURUSD", [(20200303, 1.0), (20200304, 1.0)], res=d)
+            with self.assertRaises(C.DayError):
+                C.check_days("EURUSD", [(20200303, 1.0)], res=d)
+
+    def test_check_sha_guard(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "x.csv")
+            with open(p, "w") as f:
+                f.write("a")
+            C.check_sha(p, hashlib.sha256(b"a").hexdigest(), "x")
+            with self.assertRaises(C.RateError):
+                C.check_sha(p, hashlib.sha256(b"b").hexdigest(), "x")
+
+    def test_check_fresh_guard(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "out.json")
+            C.check_fresh(p)
+            open(p, "w").close()
+            with self.assertRaises(FileExistsError):
+                C.check_fresh(p)
+
+    def test_check_committed_guard(self):
+        with tempfile.TemporaryDirectory() as d:
+            g = lambda *a: C._git(d, *a)
+            g("init", "-q")
+            g("config", "user.email", "t@t")
+            g("config", "user.name", "t")
+            p = os.path.join(d, "rec.md")
+            with open(p, "w") as f:
+                f.write("x")
+            with self.assertRaises(PermissionError):
+                C.check_committed(p)                             # untracked
+            g("add", "rec.md")
+            g("commit", "-q", "-m", "r")
+            C.check_committed(p)
+            with open(p, "a") as f:
+                f.write("y")
+            with self.assertRaises(PermissionError):
+                C.check_committed(p)                             # modified after commit
+
+    def test_g2_only_if_g1_passes(self):                     # §6: G2 runs only after a G1 pass
+        from unittest import mock
+        rates, _ = C.load_rates()
+        pd = {}
+        for pair in C.DEV:
+            first, last = C.window(pair)
+            ds = sorted(t for t in C.forecasts(pair) if first <= t <= last)
+            pd[pair] = [(19990101, 1.0)] + [(t, 1.0) for t in ds]
+        fake_g2 = dict(passed=False, p=1.0, Dstar=np.zeros(1))
+        for passed in (False, True):
+            with mock.patch.object(C, "g1", return_value=dict(passed=passed, p=0.5, Dstar=np.zeros(1))), \
+                    mock.patch.object(C, "g2", return_value=fake_g2) as m2:
+                r = C.real_read(pd, rates, pw=lambda x: 1.0, draws=10)
+            self.assertEqual(m2.called, passed)
+            self.assertEqual(r["G2"] is None, not passed)
+
+    def test_real_read_core_on_fake_prices(self):            # real dates, forecasts and rates; synthetic prices
+        rates, _ = C.load_rates()
+        pd = {}
+        for pair in C.DEV:
+            first, last = C.window(pair)
+            ds = sorted(t for t in C.forecasts(pair) if first <= t <= last)
+            px = 1.0
+            pd[pair] = [(19990101, px)] + [(t, px * (1 + 1e-5) ** (i + 1)) for i, t in enumerate(ds)]
+        r = C.real_read(pd, rates, pw=lambda x: 1.0, draws=50)
+        self.assertEqual(sorted(r["pairs"]), sorted(C.DEV))
+        self.assertIn("passed", r["G1"])
+        for pair in C.DEV:
+            c = r["pairs"][pair]
+            self.assertEqual(c["counts"]["hold"], 0)
+            self.assertLess(c["x2"]["AH"]["mean"], c["x1"]["AH"]["mean"])          # more spread, less net
+            self.assertLessEqual(c["x1"]["AH"]["mean"], c["gross"]["AH"]["mean"])
+
+
 if __name__ == "__main__":
     unittest.main()
