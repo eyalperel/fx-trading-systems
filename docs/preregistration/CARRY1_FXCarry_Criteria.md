@@ -206,3 +206,17 @@ Zorro's per-calendar-day charging (A1.4); a broker's triple Wednesday moves timi
 pages seen 2026-12-03 the euro-area monthly series ended 2026-01 while EUR/USD's window runs to 2026-05 (and GBP's
 ended 2025-11 vs GBP/USD to 2026-05). (A 35% figure given earlier in the chat overlooked the window end; superseded here,
 before any data.)
+
+### Amendment 4 (2026-12-03): download attempt 1 interrupted; all-or-nothing script
+
+**A4.1 (b).** Attempt 1 (`tools/fetch_oecd_rates.sh` at `d5e67e0`) wrote USM156N (749 rows, 1964-06 .. 2026-10, sha256
+`241a25b4…0e37`) and EZM156N (385 rows, 1994-01 .. 2026-01, sha256 `bda18d6a…3ce5`), then failed on JPM156N (curl 28,
+connect timeout). The second run refused (the A3.1 overwrite guard, seen to fire). Only the manifest lines (rows, first /
+last month, hashes) were seen; no value was read. Nothing was committed.
+
+**A4.2 Rule.** The script now downloads all 8 series to a temp folder (curl retries 5 x 10 s) and changes the repo
+folder only if all succeed. A file already present is kept only if the new download is byte-identical; a different
+file stops the script with no change (needs an amendment). The vintage is the download date of the complete set.
+(b) EZ's last month 2026-01 is already visible: P15 stands as committed.
+
+**Prediction (c):** P16 attempt 2 completes with USM156N and EZM156N byte-identical to attempt 1, 85%.
