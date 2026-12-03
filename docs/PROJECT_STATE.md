@@ -1,6 +1,8 @@
 # Project State — fx-trading-systems
 
-**As of:** 2026-12-02 (**VOL1 C1 PASS: H confirmed on 5 held-out USD majors** (`d636862` .. C1 run): frozen H (run-1 fits,
+**As of:** 2026-12-03 (**N10: A1, per-pair FX carry volatility-scaled by H; data check PASS** (monthly OECD 3-month
+interbank rates on FRED, 8 of 8 currencies; BIS daily policy rates as cross-check only, with breaks; `docs/research/N10_CarryDataCheck.md`); first pre-registration decision R-a (rate source); next: the carry pre-registration, one
+decision at a time; before that: **VOL1 C1 PASS: H confirmed on 5 held-out USD majors** (`d636862` .. C1 run): frozen H (run-1 fits,
 F-b levels) beats EWMA by 16.2% QLIKE on GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD, 5 of 5, p < 1e-4; Amendments 13 (freeze),
 14 (data sources), 15 (conflicting repeated M1 records); one confirmation run, every guard passed; tools 409 OK; VOL1 closed
 (`docs/research/FINDINGS5_VOL1.md`); merged; **N9: (a) packaged as the portfolio piece** (`docs/research/VOL1_SUMMARY.md`); next: decision N10; before that: **VOL1 read 1: G1 PASS, G2 FAIL -> frozen H** (`a1ce942` .. `9ec5796`): log-HAR beats EWMA 0.94 by
@@ -113,7 +115,8 @@ Both strategies' C1 indicators are now verified (Fisher 2026-11-20, MESA Stochas
 
 - Any strategy that passed a performance read (Strategy 1 v0 on EUR/USD: STOP, PERF1 2026-11-24; Strategy 2 v0 on EUR/USD: STOP, PERF2 2026-11-25); a defined exit indicator
 - Walk-forward, Monte Carlo, or strategy-level surrogate test
-- Historical (time-varying) swap / spread model (asset-list costs only, T7)
+- Historical (time-varying) swap / spread model (asset-list costs only, T7). **2026-12-03:** rate series located, not
+  downloaded (OECD 3-month interbank, monthly, 8 currencies; `docs/research/N10_CarryDataCheck.md`)
 - Confirmation-set pass condition
 
 ---
@@ -630,6 +633,15 @@ file's first rows exactly.
    the committed CSVs, checked against the run JSONs), README status + Research section; `.gitattributes` keeps
    `analysis/vol1/results/**` byte-exact (b: the Windows checkout of `main` had rewritten them with CRLF, so their sha256
    no longer matched the records). **Next: decision N10.**
+   **Decision N10 (2026-12-03, user: as recommended): A1, per-pair FX carry, volatility-scaled by H**, gated by a data
+   check. Not taken: A2 cross-sectional carry (3 FX dev pairs = 4 currencies; would need a time split, against §2.1), B
+   volatility-managed exposure to another asset (fallback), C new dev set for price-timing, D stop. **Data check: PASS**
+   (criterion and 80% prediction written before looking; met): OECD 3-month interbank, monthly, on FRED for all 8
+   currencies (JPY from 2002-04); BIS daily policy rates exist but break inside the span (JP no-policy periods, EA MRO vs
+   deposit rate, CH 2019). Record `docs/research/N10_CarryDataCheck.md`; constraints carried from
+   `Swap_Cost_Modelling_Open.md` (carry vs trend confound, an unwind inside the window, NNFX framework change).
+   **R-a (user: as recommended):** OECD 3-month interbank monthly = signal and accrual; BIS daily = cross-check.
+   **Next: carry pre-registration, one decision at a time; data download only after the decisions that govern it.**
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template
