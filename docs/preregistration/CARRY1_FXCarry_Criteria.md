@@ -188,3 +188,21 @@ second-order cross term; conversion would add EUR/Q noise unrelated to carry.
 
 **Predictions (c), committed with this amendment:** P13 hold-weight days (A2.3) < 1% per pair, 80%; P14 the A2.3
 stop guard never fires on the real data, 85%.
+
+### Amendment 3 (2026-12-03): O3 rate download, O4 gaps, O7 accrual days
+
+**A3.1 Download (O3-a).** FRED CSV export of `IR3TIB01<cc>M156N` for USD, EZ, JP, AU, GB, CH, CA, NZ, once, to
+`data/rates/oecd_ir3tib/` (committed), with `MANIFEST.md`: download date (= vintage), URL, rows, first / last month,
+sha256 per file. Later OECD revisions are ignored; a re-download needs an amendment.
+
+**A3.2 Gaps (O4-a).** d_m = 0 exactly: flat that month. A month needed inside a pair's window (signal month m-2 or
+accrual month m) missing from either currency's file: the run stops (guard); the fix is an amendment before the code.
+
+**A3.3 Accrual days (O7-a).** Day t accrues (end_t - end_p) calendar days, end = the day's 17:00 New York, p the
+previous day with a close (A2.2): 1 on a normal day, 3 on Monday, more on a holiday-folded day. (c) Same total as
+Zorro's per-calendar-day charging (A1.4); a broker's triple Wednesday moves timing, not the total.
+
+**Prediction (c), corrected before any download:** P15 the A3.2 guard fires on at least one pair, **80%**. Reason: on the
+pages seen 2026-12-03 the euro-area monthly series ended 2026-01 while EUR/USD's window runs to 2026-05 (and GBP's
+ended 2025-11 vs GBP/USD to 2026-05). (A 35% figure given earlier in the chat overlooked the window end; superseded here,
+before any data.)
