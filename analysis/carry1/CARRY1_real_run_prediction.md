@@ -21,3 +21,19 @@
 
 Variants: AH gated, AE gated only if G1 passes, AU descriptive (3 arms; full-strategy variants before CARRY1: 2).
 Confirmation set untouched by this run (FREEZE_HASH None).
+
+## Scoring (after the run, 2026-12-03; results `3f7edc0`, JSON sha256 `701dd95d…7909`)
+
+| Id | Outcome | Scored |
+|---|---|---|
+| P3 | 0 capped days on every pair and arm | met |
+| P4 | corr 0.995 / 0.992 / 0.993 (AUD/USD, EUR/JPY, EUR/USD) | met |
+| P7 | G1 did not pass (p 0.331) | the 75% side |
+| P8 | p 0.331 | not met |
+| P9 | AUD/USD +, EUR/JPY +, EUR/USD - | 2 of 3 as the higher-probability side each (75 met, 45 met, 45 not met) |
+| P10 / P10a | G2 not reached | not scored |
+| P12 | markup 0.82 / 1.06 / 1.10% per year (mean abs w 0.955 / 1.238 / 1.284) | missed on 2 of 3 |
+| P13 | hold days 4 / 3 / 3 (0.08 / 0.10 / 0.07%) | met |
+| P14, P22 | no guard fired; close days = VOL1 days | met |
+| P23 | AH x2 Sharpe +0.209 / +0.102 / -0.074 | met |
+| P24 | gross - x2 Sharpe 0.125 / 0.198 / 0.169 | met |
