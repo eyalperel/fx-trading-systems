@@ -237,3 +237,22 @@ run (A3.2).
 
 **Prediction (c):** P17 for June 2020 (signal month 2020-04), sign(d) under G-a equals sign(d) under G-b on every
 affected pair, 85% (descriptive check after the build; not a gate).
+
+### Amendment 6 (2026-12-03): step-2 mechanics (position timing, spread, accrual month, window ends)
+
+**A6.1 Spread on a flip.** Weights are signed (w = sign x size). Spread cost on day t = |w_t - w_{t-1}| x MULT x
+Spread / C_{t-1} (MULT 2 for the verdict, 1 reported): a full flip at equal size costs 2|w| once. §5's "(and on the full
+|w| at a sign flip)" means the flip is included, not charged a second time.
+
+**A6.2 Timing.** w_t is set at the close of day t-1 (price C_{t-1}) from F_t (the forecast row for day t, made at t-1's
+close) and the signal for day t's month (§3, the month of t's yyyymmdd, the date its 17:00 New York end falls on).
+Day t's net return = w_t R_t + w_t d_m / 100 x n_t / 365 - |w_t| MARKUP / 100 x n_t / 365 - spread cost_t.
+
+**A6.3 Accrual month and days.** m = the month of day t's date; n_t = calendar days between the dates of p and t
+(A3.3: 1 on a normal day, 3 on Monday). (c) Using dates, not 17:00 timestamps, avoids 23 / 25-hour DST days.
+
+**A6.4 Window ends.** The first window day pays the entry spread from w = 0; no exit spread is charged after the last
+window day (recorded; at most one spread per pair and arm).
+
+**A6.5 Hold days (A2.3).** A day with a close and no forecast row inside the window keeps w_{t-1} (no rebalance, no
+spread), its return counts, and it is flagged.

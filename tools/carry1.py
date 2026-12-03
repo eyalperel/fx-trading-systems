@@ -1,6 +1,6 @@
 """CARRY1: per-pair FX carry, volatility-scaled by H (docs/preregistration/CARRY1_FXCarry_Criteria.md).
 
-Step 1 (this file so far): rates and signal.
+Step 1: rates and signal. Step 2: positions, returns, costs per pair and arm (Amendment 6).
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / amendment item):
@@ -9,10 +9,17 @@ Rules implemented here (criteria section / amendment item):
   A3.2             d = 0 exactly -> flat (0); a needed month missing / blank -> MissingRate (stop)
   A5.2             EUR/USD and GBP/USD windows end on their last forecast day in 2026-01 (F-a)
   A5.3             US 2020-04 blank carried forward from 2020-03 (G-a), flagged; any other blank stops
+  §4 V3, A6.2      w_t = sign_t x min(TARGET / sqrt(252 F_t), CAP) for AH / AE, sign_t for AU; set at the close of t-1
+  §5, A6.1-A6.3    net_t = w_t R_t + w_t d_m n_t / 36500 - |w_t| MARKUP n_t / 36500 - |w_t - w_{t-1}| MULT Spread / C_{t-1}
+  A2.2             R_t = C_t / C_p - 1, p = the previous day with a close
+  A2.3, A6.5       close without a forecast row inside the window: hold w_{t-1}, flagged; forecast row without close: stop
+  A6.4             entry spread from w = 0 on the first window day; no exit spread
 Month index mi = 12 * year + (month - 1).
 """
 import csv
+import datetime as dt
 import hashlib
+import math
 import json
 import os
 import sys
@@ -25,6 +32,12 @@ FORECASTS_CONF = os.path.join(ROOT, "analysis", "vol1", "results", "confirm", "V
 OUT_DIR = os.path.join(ROOT, "analysis", "carry1", "results")
 
 LAG = 2                                                     # §3 L-2
+TARGET = 0.10                                               # §4 V3, per year per pair
+CAP = 4.0                                                   # §4 V3, |w| cap (equity notional)
+ANN = 252                                                   # §4 V3, trading days per year in sqrt(252 F)
+MARKUP = 0.8556                                             # % per year, Amendment 1 A1.3 (EUR/USD, the largest)
+SPREAD_MULT = 2                                             # §5 K1-a verdict multiple (1 reported)
+ARMS = ("AH", "AE", "AU")                                   # §4 V2
 CC = {"USD": "US", "EUR": "EZ", "JPY": "JP", "AUD": "AU", "GBP": "GB", "CHF": "CH", "CAD": "CA", "NZD": "NZ"}
 DEV = ("AUDUSD", "EURUSD", "EURJPY")                         # §4
 CONF = ("GBPUSD", "USDJPY", "USDCHF", "USDCAD", "NZDUSD")    # §8 C-a
@@ -181,6 +194,71 @@ def p17(rates, pair, mi=2020 * 12 + 5):
     alt = {c: dict(v) for c, v in rates.items()}
     alt["USD"][2020 * 12 + 3] = (rates["USD"][2020 * 12 + 2] + rates["USD"][2020 * 12 + 4]) / 2
     return ga, signal(alt, pair, mi)
+
+
+class DayError(Exception):
+    """A2.3: a forecast row whose day has no close; or day records out of order."""
+
+
+def _date(ymd):
+    ymd = int(ymd)
+    return dt.date(ymd // 10000, ymd // 100 % 100, ymd % 100)
+
+
+def size(F):
+    """§4 V3: TARGET / sqrt(ANN F), capped; returns (size, capped?)."""
+    if not (F > 0):
+        raise DayError("forecast F <= 0 or missing (VOL1 A3.1)")
+    x = TARGET / math.sqrt(ANN * F)
+    return (CAP, True) if x > CAP else (x, False)
+
+
+def pair_returns(days, forecasts, first, last, rates, pair, spread, markup=MARKUP, mult=SPREAD_MULT):
+    """Net daily returns per arm for one pair (A6.1-A6.5).
+    days: [(ymd, close)] oldest first, every day with a close (may start before the window);
+    forecasts: {ymd: (F_H, F_B2)}; window [first, last] (inclusive ymd). Returns dict with per-arm lists of
+    (ymd, net, w) and counts. Guards: order, forecast row without close (DayError), missing rates (MissingRate)."""
+    ymds = [d for d, _ in days]
+    if any(b <= a for a, b in zip(ymds, ymds[1:])):
+        raise DayError("%s: day records not strictly increasing" % pair)
+    have = set(ymds)
+    lost = sorted(t for t in forecasts if first <= t <= last and t not in have)
+    if lost:
+        raise DayError("%s: %d forecast row(s) without a close, first %d (A2.3)" % (pair, len(lost), lost[0]))
+    out = {a: [] for a in ARMS}
+    w_prev = {a: 0.0 for a in ARMS}
+    n = dict(days=0, hold=0, capped_AH=0, capped_AE=0, flips=0)
+    prev = None                                     # (ymd, close) of the previous day with a close
+    for ymd, c in days:
+        if prev is not None and first <= ymd <= last:
+            p_ymd, c_p = prev
+            R = c / c_p - 1.0
+            nd = (_date(ymd) - _date(p_ymd)).days
+            mi = mi_of(ymd)
+            d = differential(rates, pair, mi)
+            sg = signal(rates, pair, mi)
+            f = forecasts.get(ymd)
+            if f is None and not out["AH"]:
+                raise DayError("%s: first window day %d has no forecast row" % (pair, ymd))
+            if f is None:
+                w = dict(w_prev)
+                n["hold"] += 1
+            else:
+                sH, kH = size(f[0])
+                sE, kE = size(f[1])
+                n["capped_AH"] += kH
+                n["capped_AE"] += kE
+                w = {"AH": sg * sH, "AE": sg * sE, "AU": float(sg)}
+                if w_prev["AU"] != 0 and w["AU"] != w_prev["AU"]:
+                    n["flips"] += 1
+            for a in ARMS:
+                cost = abs(w[a] - w_prev[a]) * mult * spread / c_p
+                net = w[a] * R + w[a] * d * nd / 36500.0 - abs(w[a]) * markup * nd / 36500.0 - cost
+                out[a].append((ymd, net, w[a]))
+            w_prev = w
+            n["days"] += 1
+        prev = (ymd, c)
+    return {"arms": out, "counts": n}
 
 
 def rates_report(out_dir=OUT_DIR):

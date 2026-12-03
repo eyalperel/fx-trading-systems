@@ -62,8 +62,10 @@ class TestLoad(unittest.TestCase):
     def test_header_guard(self):
         write_rates(self.d, {"EUR": months(2020, 1, ["1.5"])})
         p = os.path.join(self.d, C.series_id("EUR") + ".csv")
-        txt = open(p).read().replace(C.series_id("EUR"), "OTHER")
-        open(p, "w", newline="\n").write(txt)
+        with open(p) as f:
+            txt = f.read().replace(C.series_id("EUR"), "OTHER")
+        with open(p, "w", newline="\n") as f:
+            f.write(txt)
         with self.assertRaises(C.RateError):
             C.load_rates(self.d, ("EUR",), check_hash=False)
 
@@ -136,6 +138,94 @@ class TestWindow(unittest.TestCase):
             self.assertEqual(C.window("AUDUSD", p), (20260529, 20260529))
         finally:
             os.remove(p)
+
+
+class TestPairReturns(unittest.TestCase):
+    """Step 2 (Amendment 6): hand-calculated nets."""
+    SP = 0.0001
+    MK = 0.8556
+
+    def rates(self, eur):
+        # USD 1.0 every month 2019-12 .. 2020-06; EUR given per month index offset from 2019-12
+        r = {"USD": {}, "EUR": {}}
+        for i in range(7):
+            mi = 2019 * 12 + 11 + i
+            r["USD"][mi] = 1.0
+            r["EUR"][mi] = eur[i] if isinstance(eur, list) else eur
+        return r
+
+    def test_known_answer_two_days_three_arms(self):
+        r = self.rates(3.0)                                   # d = +2 every month -> long
+        days = [(20200305, 1.00), (20200306, 1.01), (20200309, 0.99)]
+        fc = {20200306: (0.04 / 252, 0.01 / 252), 20200309: (0.01 / 252, 0.01 / 252)}   # sizes 0.5 / 1.0, then 1.0 / 1.0
+        out = C.pair_returns(days, fc, 20200306, 20200309, r, "EURUSD", self.SP, self.MK, 2)
+        R1, R2 = 0.01, 0.99 / 1.01 - 1
+        exp = {
+            "AH": [0.5 * R1 + 0.5 * 2 / 36500 - 0.5 * self.MK / 36500 - 0.5 * 2 * self.SP / 1.00,
+                   1.0 * R2 + 1.0 * 2 * 3 / 36500 - 1.0 * self.MK * 3 / 36500 - 0.5 * 2 * self.SP / 1.01],
+            "AE": [1.0 * R1 + 2 / 36500 - self.MK / 36500 - 1.0 * 2 * self.SP / 1.00,
+                   1.0 * R2 + 2 * 3 / 36500 - self.MK * 3 / 36500 - 0.0],
+            "AU": [R1 + 2 / 36500 - self.MK / 36500 - 2 * self.SP / 1.00,
+                   R2 + 2 * 3 / 36500 - self.MK * 3 / 36500 - 0.0],
+        }
+        for a in C.ARMS:
+            got = [x[1] for x in out["arms"][a]]
+            for g, e in zip(got, exp[a]):
+                self.assertAlmostEqual(g, e, places=15)
+            self.assertEqual(len(got), 2)
+        self.assertEqual(out["counts"]["days"], 2)
+
+    def test_flip_costs_twice_size_once(self):                   # A6.1
+        r = self.rates([3.0, 3.0, 0.0, 0.0, 0.0, 0.0, 0.0])   # d: Dec +2, Jan +2, Feb -1 -> Mar long, Apr short
+        days = [(20200330, 1.0), (20200331, 1.0), (20200401, 1.0)]
+        fc = {20200331: (0.01 / 252, 0.01 / 252), 20200401: (0.01 / 252, 0.01 / 252)}
+        out = C.pair_returns(days, fc, 20200331, 20200401, r, "EURUSD", self.SP, 0.0, 1)
+        au = out["arms"]["AU"]
+        self.assertEqual([x[2] for x in au], [1.0, -1.0])
+        self.assertAlmostEqual(au[1][1], -1.0 * (-1) / 36500 - 2 * self.SP, places=15)   # d(Apr) = -1, short earns +1
+        self.assertEqual(out["counts"]["flips"], 1)
+
+    def test_short_pays_markup(self):                            # markup on |w|, also when short
+        r = self.rates(0.0)                                   # d = -1 every month -> short
+        days = [(20200305, 1.0), (20200306, 1.0)]
+        fc = {20200306: (0.01 / 252, 0.01 / 252)}
+        out = C.pair_returns(days, fc, 20200306, 20200306, r, "EURUSD", 0.0, self.MK, 1)
+        au = out["arms"]["AU"][0]
+        self.assertEqual(au[2], -1.0)
+        self.assertAlmostEqual(au[1], 1 / 36500 - self.MK / 36500, places=15)   # earns +1% carry, pays markup
+
+    def test_cap(self):
+        r = self.rates(3.0)
+        days = [(20200305, 1.0), (20200306, 1.0)]
+        fc = {20200306: (1e-12, 0.01 / 252)}
+        out = C.pair_returns(days, fc, 20200306, 20200306, r, "EURUSD", self.SP)
+        self.assertEqual(out["arms"]["AH"][0][2], C.CAP)
+        self.assertEqual(out["counts"]["capped_AH"], 1)
+
+    def test_hold_day(self):                                     # A6.5
+        r = self.rates(3.0)
+        days = [(20200305, 1.0), (20200306, 1.0), (20200309, 1.0)]
+        fc = {20200306: (0.04 / 252, 0.04 / 252)}
+        out = C.pair_returns(days, fc, 20200306, 20200309, r, "EURUSD", self.SP, 0.0, 1)
+        ah = out["arms"]["AH"]
+        self.assertEqual([x[2] for x in ah], [0.5, 0.5])
+        self.assertAlmostEqual(ah[1][1], 0.5 * 2 * 3 / 36500, places=15)          # no spread on a hold day
+        self.assertEqual(out["counts"]["hold"], 1)
+
+    def test_guard_forecast_without_close(self):                 # A2.3
+        r = self.rates(3.0)
+        with self.assertRaises(C.DayError):
+            C.pair_returns([(20200305, 1.0), (20200309, 1.0)], {20200306: (1e-4, 1e-4), 20200309: (1e-4, 1e-4)},
+                           20200306, 20200309, r, "EURUSD", self.SP)
+
+    def test_guard_order(self):
+        with self.assertRaises(C.DayError):
+            C.pair_returns([(20200306, 1.0), (20200305, 1.0)], {}, 20200306, 20200306, self.rates(3.0), "EURUSD", self.SP)
+
+    def test_guard_bad_forecast(self):
+        with self.assertRaises(C.DayError):
+            C.pair_returns([(20200305, 1.0), (20200306, 1.0)], {20200306: (0.0, 1e-4)}, 20200306, 20200306,
+                           self.rates(3.0), "EURUSD", self.SP)
 
 
 if __name__ == "__main__":
