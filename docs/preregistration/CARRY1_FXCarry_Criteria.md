@@ -140,4 +140,29 @@ Confirmation: USD majors second use (first for returns' sign); crosses, XAU, XAG
 
 ## Amendments
 
-(none yet)
+### Amendment 1 (2026-12-03): O5, rollover units and MARKUP
+
+**A1.1 Units (a).** Zorro 3.11 manual, `en/account.htm` (asset list, RollLong / RollShort): rollover fee "in account
+currency units for holding overnight a long or short position per calendar day and per 10000 units for currencies".
+`en/spread.htm` agrees ("per 10000 contracts for currencies"). (b) The list's account currency is EUR: EUR/USD
+PIPCost 0.08561 = 1,000 units x 0.0001 USD / 1.16815 (EUR/USD Price column) = 0.0856054. **P1 met.**
+
+**A1.2 Formula.** Per pair, notional in EUR of 10,000 base units N (EUR base: 10,000; AUD/USD: 10,000 x Price(AUD/USD)
+/ Price(EUR/USD), both from the list); long L = RL x 365 / N, short S = RS x 365 / N (fractions per year);
+m = -(L + S) / 2; implied d = L + m. Prices from the same list (one snapshot; P6 recorded its rates as of 2025-07-28).
+
+**A1.3 Values (b)** (`config/assets/AssetsNNFX_FX.csv` at `ca9d740`):
+
+| Pair | N (EUR) | L % / yr | S % / yr | m % / yr | implied d % / yr |
+|---|---|---|---|---|---|
+| EUR/USD | 10,000.0 | -3.2657 | +1.5545 | **0.8556** | -2.4101 |
+| EUR/JPY | 10,000.0 | +1.0322 | -2.2148 | 0.5913 | +1.6235 |
+| AUD/USD | 5,615.8 | -0.6292 | +0.2951 | 0.1670 | -0.4621 |
+
+**MARKUP = 0.8556% per year** (EUR/USD, the largest), every pair and year, per K2-a.
+(c) The implied differentials agree in sign and rough size with mid-2025 policy rates (USD ~4.3, EUR 2.0, JPY ~0.5,
+AUD ~3.85%): a consistency check on the units, not a measurement of the markup's history.
+
+**A1.4 Recorded for O7 (a), not decided here.** `en/spread.htm`: in [Test] Zorro adds RollLong / RollShort for any trade
+open longer than 12 hours "at any new day, including Saturday and Sunday"; some brokers charge three times on
+Wednesdays or Fridays instead.
