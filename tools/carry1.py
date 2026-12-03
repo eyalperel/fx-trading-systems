@@ -1,6 +1,7 @@
 """CARRY1: per-pair FX carry, volatility-scaled by H (docs/preregistration/CARRY1_FXCarry_Criteria.md).
 
 Step 1: rates and signal. Step 2: positions, returns, costs per pair and arm (Amendment 6).
+Step 3: gates G1 / G2 (§6) on VOL1's circular block bootstrap (tools/vol1.py: block_length, _circ_window; A3.3-A3.6).
 Labels: (a) source states, (b) measurable, (c) inference.
 
 Rules implemented here (criteria section / amendment item):
@@ -14,6 +15,11 @@ Rules implemented here (criteria section / amendment item):
   A2.2             R_t = C_t / C_p - 1, p = the previous day with a close
   A2.3, A6.5       close without a forecast row inside the window: hold w_{t-1}, flagged; forecast row without close: stop
   A6.4             entry spread from w = 0 on the first window day; no exit spread
+  §6 G1            D = equal-weight mean over pairs of each pair's mean daily net (VOL1 compare pattern); index = union of
+                   dates; L from Politis-White on the pooled daily series; p = share of draws with D* - D >= D, empty
+                   draws count against; pass iff p < 0.05 and per-pair mean > 0 on >= AGREE[n] pairs
+  §6 G2            D = mean over pairs of annualised Sharpe(AH) - Sharpe(AE) (ddof 1); paired: the same block starts for
+                   both arms; L from the pooled daily AH - AE series; same p and agreement rule
 Month index mi = 12 * year + (month - 1).
 """
 import csv
@@ -23,6 +29,8 @@ import math
 import json
 import os
 import sys
+
+import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -196,6 +204,11 @@ def p17(rates, pair, mi=2020 * 12 + 5):
     return ga, signal(alt, pair, mi)
 
 
+AGREE = {3: 2, 5: 3}                                         # §6 G-b (dev), §8 (confirmation)
+BOOT_DRAWS = 10_000                                          # §6 (VOL1 §10)
+BOOT_SEED = 20261130                                         # §6 (VOL1 A3.6): fresh default_rng per comparison
+
+
 class DayError(Exception):
     """A2.3: a forecast row whose day has no close; or day records out of order."""
 
@@ -259,6 +272,117 @@ def pair_returns(days, forecasts, first, last, rates, pair, spread, markup=MARKU
             n["days"] += 1
         prev = (ymd, c)
     return {"arms": out, "counts": n}
+
+
+def _vol1():
+    import vol1                                              # step 3 only (imports r1_data)
+    return vol1
+
+
+def pool(series):
+    """series {pair: (dates, values)} -> (union dates, {pair: (values on index, presence)}, pooled daily mean)."""
+    dates = np.unique(np.concatenate([np.asarray(d) for d, _ in series.values()]))
+    parts = {}
+    for m, (d, v) in series.items():
+        d = np.asarray(d)
+        if len(np.unique(d)) != len(d):
+            raise ValueError("%s: repeated dates" % m)
+        pos = np.searchsorted(dates, d)
+        x, has = np.zeros(len(dates)), np.zeros(len(dates), dtype=np.int64)
+        x[pos], has[pos] = np.asarray(v, dtype=float), 1
+        parts[m] = (x, has)
+    tot = sum(p[0] for p in parts.values())
+    cnt = sum(p[1] for p in parts.values())
+    return dates, parts, tot / cnt
+
+
+def boot_moments(x, has, starts, L):
+    """Per draw: (sum x, sum x^2, count) over the resampled positions (blocks of L, last block r = N - (nb - 1) L)."""
+    cw = _vol1()._circ_window
+    N, nb = len(x), starts.shape[1]
+    r = N - (nb - 1) * L
+    if not (L <= N and 0 < r <= L):
+        raise ValueError("N = %d, L = %d, %d blocks: no valid circular resample" % (N, L, nb))
+    out = []
+    for y in (x, x * x, has):
+        out.append(cw(y, L)[starts[:, :-1]].sum(axis=1) + cw(y, r)[starts[:, -1]])
+    return out
+
+
+def sharpe(x):
+    """Annualised Sharpe ratio, sd with ddof 1."""
+    x = np.asarray(x, dtype=float)
+    return float(np.mean(x) / np.std(x, ddof=1) * math.sqrt(ANN))
+
+
+def _starts(N, L, draws, seed, starts):
+    if starts is None:
+        starts = np.random.default_rng(seed).integers(0, N, size=(draws, int(math.ceil(N / L))))
+    return np.asarray(starts)
+
+
+def _decide(p, stat):
+    n = len(stat)
+    if n not in AGREE:
+        raise ValueError("%d pairs: agreement rule stated for %s only" % (n, sorted(AGREE)))
+    agree = int(sum(v > 0 for v in stat.values()))
+    alpha = _vol1().ALPHA
+    return dict(passed=bool(p < alpha and agree >= AGREE[n]), p=float(p), agree=agree, need=AGREE[n], pairs=n)
+
+
+def g1(series, draws=BOOT_DRAWS, seed=BOOT_SEED, pw=None, starts=None):
+    """§6 G1 on {pair: (dates, net)} (arm AH)."""
+    mean = {m: float(np.mean(v)) for m, (_, v) in series.items()}
+    D = float(np.mean(list(mean.values())))
+    dates, parts, pooled = pool(series)
+    L, b = _vol1().block_length(pooled, pw)
+    st = _starts(len(dates), L, draws, seed, starts)
+    ms, empty = [], np.zeros(len(st), dtype=bool)
+    for m in sorted(parts):
+        s1, _, c = boot_moments(parts[m][0], parts[m][1], st, L)
+        empty |= c == 0
+        with np.errstate(invalid="ignore", divide="ignore"):
+            ms.append(np.where(c > 0, s1 / np.maximum(c, 1), np.nan))
+    with np.errstate(invalid="ignore"):
+        Dstar = np.mean(np.column_stack(ms), axis=1)
+        hit = empty | (Dstar - D >= D)
+    p = float(hit.sum()) / len(st)
+    return dict(_decide(p, mean), D=D, mean=mean, L=L, b_circular=b, N=len(dates), draws=len(st),
+                empty=int(empty.sum()), seed=seed, Dstar=Dstar)
+
+
+def g2(series_a, series_e, draws=BOOT_DRAWS, seed=BOOT_SEED, pw=None, starts=None):
+    """§6 G2: paired Sharpe difference AH - AE; both arms must cover the same dates per pair."""
+    if sorted(series_a) != sorted(series_e):
+        raise ValueError("G2: arms cover different pairs")
+    for m in series_a:
+        if not np.array_equal(np.asarray(series_a[m][0]), np.asarray(series_e[m][0])):
+            raise ValueError("G2: %s arms cover different dates (pairing broken)" % m)
+    diff = {m: sharpe(series_a[m][1]) - sharpe(series_e[m][1]) for m in series_a}
+    D = float(np.mean(list(diff.values())))
+    dd = {m: (series_a[m][0], np.asarray(series_a[m][1]) - np.asarray(series_e[m][1])) for m in series_a}
+    dates, _, pooled = pool(dd)
+    L, b = _vol1().block_length(pooled, pw)
+    st = _starts(len(dates), L, draws, seed, starts)
+    _, pa, _ = pool(series_a)
+    _, pe, _ = pool(series_e)
+    cols, empty = [], np.zeros(len(st), dtype=bool)
+    for m in sorted(pa):
+        sr = []
+        for parts in (pa, pe):
+            s1, s2, c = boot_moments(parts[m][0], parts[m][1], st, L)       # same starts: paired
+            empty |= c < 2
+            with np.errstate(invalid="ignore", divide="ignore"):
+                cc = np.maximum(c, 2)
+                var = (s2 - s1 * s1 / cc) / (cc - 1)
+                sr.append(np.where(c >= 2, (s1 / cc) / np.sqrt(var) * math.sqrt(ANN), np.nan))
+        cols.append(sr[0] - sr[1])
+    with np.errstate(invalid="ignore"):
+        Dstar = np.mean(np.column_stack(cols), axis=1)
+        hit = empty | (Dstar - D >= D)
+    p = float(hit.sum()) / len(st)
+    return dict(_decide(p, diff), D=D, diff=diff, L=L, b_circular=b, N=len(dates), draws=len(st),
+                empty=int(empty.sum()), seed=seed, Dstar=Dstar)
 
 
 def rates_report(out_dir=OUT_DIR):

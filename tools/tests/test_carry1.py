@@ -6,6 +6,8 @@ import sys
 import tempfile
 import unittest
 
+import numpy as np
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import carry1 as C  # noqa: E402
@@ -226,6 +228,93 @@ class TestPairReturns(unittest.TestCase):
         with self.assertRaises(C.DayError):
             C.pair_returns([(20200305, 1.0), (20200306, 1.0)], {20200306: (0.0, 1e-4)}, 20200306, 20200306,
                            self.rates(3.0), "EURUSD", self.SP)
+
+
+class TestGates(unittest.TestCase):
+    """Step 3 (§6): G1 / G2 on VOL1's circular block bootstrap; pw stand-in (arch not needed)."""
+    PW = staticmethod(lambda x: 1.0)                          # -> L = floor 22
+
+    def series(self, rng, n=30, shift=(0.001, 0.002, -0.001)):
+        d = np.arange(20200101, 20200101 + n)
+        return {m: (d, rng.normal(mu, 0.01, n)) for m, mu in zip(("A", "B", "C"), shift)}
+
+    def test_moments_equal_brute_force(self):
+        V = C._vol1()
+        rng = np.random.default_rng(1)
+        x = rng.normal(size=30)
+        has = (rng.random(30) > 0.3).astype(np.int64)
+        x = x * has
+        st = rng.integers(0, 30, size=(50, 2))
+        s1, s2, c = C.boot_moments(x, has, st, 22)
+        idx = V.cbb_indices(st, 30, 22)
+        np.testing.assert_allclose(s1, x[idx].sum(axis=1), atol=1e-12)
+        np.testing.assert_allclose(s2, (x * x)[idx].sum(axis=1), atol=1e-12)
+        np.testing.assert_array_equal(c, has[idx].sum(axis=1))
+
+    def test_g1_identity_draws(self):
+        s = self.series(np.random.default_rng(2))
+        ident = np.array([[0, 22]] * 10)                     # each draw = the original sample: D* = D
+        r = C.g1(s, pw=self.PW, starts=ident)
+        self.assertEqual(r["L"], 22)
+        self.assertAlmostEqual(r["D"], np.mean([np.mean(v) for _, v in s.values()]), places=15)
+        np.testing.assert_allclose(r["Dstar"], r["D"], atol=1e-15)
+        self.assertEqual(r["p"], 0.0 if r["D"] > 0 else 1.0)
+
+    def test_g1_direction(self):                              # a positive premium passes, a negative one fails
+        rng = np.random.default_rng(3)
+        d = np.arange(400)
+        pos = {m: (d, rng.normal(0.004, 0.01, 400)) for m in "ABC"}
+        neg = {m: (d, rng.normal(-0.004, 0.01, 400)) for m in "ABC"}
+        self.assertTrue(C.g1(pos, draws=500, pw=self.PW)["passed"])
+        r = C.g1(neg, draws=500, pw=self.PW)
+        self.assertFalse(r["passed"])
+        self.assertGreater(r["p"], 0.9)
+
+    def test_g1_agreement_rule(self):
+        d = np.arange(30)
+        s = {"A": (d, np.full(30, 0.01)), "B": (d, np.full(30, 0.01)), "C": (d, np.full(30, -0.001))}
+        r = C.g1(s, pw=self.PW, starts=np.array([[0, 22]] * 5))
+        self.assertEqual((r["agree"], r["need"]), (2, 2))
+        self.assertTrue(r["passed"])
+        s["B"] = (d, np.full(30, -0.001))
+        self.assertFalse(C.g1(s, pw=self.PW, starts=np.array([[0, 22]] * 5))["passed"])   # 1 of 3
+
+    def test_g1_empty_draw_counts_against(self):
+        d1, d2 = np.arange(0, 25), np.arange(25, 30)
+        s = {"A": (d1, np.full(25, 0.01)), "B": (d1, np.full(25, 0.01)), "C": (d2, np.full(5, 0.01))}
+        r = C.g1(s, pw=self.PW, starts=np.array([[0, 0], [0, 22]]))   # draw 1 never reaches C's dates
+        self.assertEqual(r["empty"], 1)
+        self.assertEqual(r["p"], 0.5)
+
+    def test_g2_paired_brute_force(self):
+        V = C._vol1()
+        rng = np.random.default_rng(4)
+        d = np.arange(30)
+        a = {m: (d, rng.normal(0.001, 0.01, 30)) for m in "ABC"}
+        e = {m: (d, a[m][1] * 1.1 + rng.normal(0, 0.002, 30)) for m in "ABC"}
+        st = rng.integers(0, 30, size=(20, 2))
+        r = C.g2(a, e, pw=self.PW, starts=st)
+        idx = V.cbb_indices(st, 30, 22)
+        exp = np.mean([[C.sharpe(a[m][1][i]) - C.sharpe(e[m][1][i]) for m in "ABC"] for i in idx], axis=1)
+        np.testing.assert_allclose(r["Dstar"], exp, atol=1e-10)
+        self.assertAlmostEqual(r["D"], np.mean([C.sharpe(a[m][1]) - C.sharpe(e[m][1]) for m in "ABC"]), places=12)
+
+    def test_g2_identical_arms_fail(self):
+        rng = np.random.default_rng(5)
+        a = self.series(rng)
+        r = C.g2(a, a, pw=self.PW, starts=np.array([[0, 22]] * 4))
+        self.assertEqual(r["D"], 0.0)
+        self.assertFalse(r["passed"])
+
+    def test_g2_pairing_guard(self):
+        rng = np.random.default_rng(6)
+        a = self.series(rng)
+        e = {m: (dd + 1, v) for m, (dd, v) in a.items()}
+        with self.assertRaises(ValueError):
+            C.g2(a, e, pw=self.PW)
+
+    def test_confirmation_agreement(self):
+        self.assertEqual(C.AGREE, {3: 2, 5: 3})
 
 
 if __name__ == "__main__":

@@ -256,3 +256,29 @@ window day (recorded; at most one spread per pair and arm).
 
 **A6.5 Hold days (A2.3).** A day with a close and no forecast row inside the window keeps w_{t-1} (no rebalance, no
 spread), its return counts, and it is flagged.
+
+### Amendment 7 (2026-12-03): O6, simulation details for the controls (§7)
+
+- **A7.1 Return.** r_t = mu_t + sqrt(V_t) z_t, z iid N(0, 1); truth variance V_t = the real day's 5-minute RV (VOL1 RV files)
+  except in C-G2-null (A7.4). (c) Gaussian given the day's RV gives fat unconditional tails without a tail model.
+- **A7.2 Null drift.** mu_t = -d_m n_t / 36500 (the base loses exactly its carry): zero expected position return before costs.
+- **A7.3 Planted premium.** mu_t += sign_t c_pair, constant per unit notional, c_pair set so that AH's annual Sharpe before
+  costs equals the rung S on the pair's real F_H and V path: c_pair = S sqrt(mean(w_H^2 V)) / (sqrt(252) mean(|w_H|)),
+  w_H the uncapped-or-capped AH size. (c) A premium that does not move with volatility favours neither H nor EWMA.
+- **A7.4 C-G2-null.** V_t = F_B2_t (EWMA's own forecast: EWMA scaling optimal); premium at the G1 bound rung; G2 evaluated
+  on every path regardless of G1.
+- **A7.5 Price path.** C_t = asset-list Price x prod(1 + r); spread from the asset list; no real price level used.
+- **A7.6 Days.** Each pair's window forecast days (A5.2 ends), n_t from dates (A6.3); no hold days; union-of-dates pooling.
+- **A7.7 Seeds and draws.** Path seed `default_rng(20261203 + 100000 x control + path)`, controls numbered C-G1-null 0,
+  ladder 1-5 (0.2 .. 1.0), C-G2-null 6, C-G2-real 7; bootstrap seed = path seed + 50,000; 2,000 bootstrap draws inside
+  controls (compute concession, labelled, as VOL1 §11); 10,000 and `default_rng(20261130)` in the real run (§6).
+- **Prediction (c):** P18 the calibration hits each rung within +-0.05 Sharpe on average over the paths of that rung, 80%.
+
+### Amendment 8 (2026-12-03): step-3 readings of §6 (before any run on real or simulated returns)
+
+- **A8.1 G1 statistic.** "Pooled mean daily net, equal weight over the pairs" = D = mean over pairs of each pair's mean
+  daily net (VOL1 `compare` pattern); the union-of-dates daily pooled series is used for the block length only.
+- **A8.2 G2 block length.** Politis-White on the pooled daily AH - AE net difference series.
+- **A8.3 p-value.** p = share of draws with D* - D >= D (ties count against), plus draws in which a pair has no
+  resampled date (G1) or fewer than 2 (G2, Sharpe undefined); VOL1 A3.4 pattern.
+- **A8.4 Sharpe.** Annualised mean / sd (ddof 1) x sqrt(252), on net daily returns.
