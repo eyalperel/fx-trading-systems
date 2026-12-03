@@ -220,3 +220,20 @@ file stops the script with no change (needs an amendment). The vintage is the do
 (b) EZ's last month 2026-01 is already visible: P15 stands as committed.
 
 **Prediction (c):** P16 attempt 2 completes with USM156N and EZM156N byte-identical to attempt 1, 85%.
+
+### Amendment 5 (2026-12-03): rate coverage fixes (A3.2 guard cases found at download)
+
+**A5.1 (b)** Data at `4005974` (vintage 2026-12-03): no missing month in any file's date sequence; EZ and GB end at
+2026-01 (EUR/USD and GBP/USD forecast windows run to 2026-05-29); US has one blank value, 2020-04, inside every USD
+window. **P15 met** (EZ / GB ends). The US blank was not predicted.
+
+**A5.2 Window ends (F-a).** EUR/USD (dev) and GBP/USD (confirmation) end on their last forecast day in 2026-01. No BIS
+fill (F-b not taken: it mixes definitions, against R-a).
+
+**A5.3 US 2020-04 (G-a).** Carried forward from 2020-03 (earlier data only, no look-ahead), flagged in the build output,
+counted and labelled in the write-up. Not taken: G-b interpolation (uses 2020-05, which L-2 does not treat as published
+for June 2020's signal); G-c another US rate (another definition). Any other blank or missing month still stops the
+run (A3.2).
+
+**Prediction (c):** P17 for June 2020 (signal month 2020-04), sign(d) under G-a equals sign(d) under G-b on every
+affected pair, 85% (descriptive check after the build; not a gate).
