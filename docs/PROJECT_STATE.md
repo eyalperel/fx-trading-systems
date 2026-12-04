@@ -3,7 +3,8 @@
 **As of:** 2026-12-03 (**CARRY1 G1 FAIL** (`3f7edc0`): H-scaled per-pair carry on AUD/USD, EUR/USD, EUR/JPY, spread x2:
 D +0.30 bp/day (+0.74%/yr), p 0.331, 2 of 3 positive; Sharpe +0.21 / -0.07 / +0.10 (gross +0.33 / +0.10 / +0.30); controls
 PASS (bound 0.6, G2 power 0%: H's turnover ~6x EWMA's eats its forecasting gain); G2 not reached; confirmation untouched;
-`docs/research/FINDINGS6_CARRY1.md`; tools 457 OK; **N11: (a) consolidated** (`docs/research/CARRY1_SUMMARY.md`); next: decision N12; before that: **N10: A1, per-pair FX carry volatility-scaled by H; data check PASS** (monthly OECD 3-month
+`docs/research/FINDINGS6_CARRY1.md`; tools 457 OK; **N11: (a) consolidated** (`docs/research/CARRY1_SUMMARY.md`); merged to `main` (`ba7b2b0`); **N12: (d) research phase
+closed** (README rewritten to the current record); confirmation crosses, XAU, XAG, WTI untouched; before that: **N10: A1, per-pair FX carry volatility-scaled by H; data check PASS** (monthly OECD 3-month
 interbank rates on FRED, 8 of 8 currencies; BIS daily policy rates as cross-check only, with breaks; `docs/research/N10_CarryDataCheck.md`); first pre-registration decision R-a (rate source); next: the carry pre-registration, one
 decision at a time (**done: CARRY1 pre-registered**, 8 decisions; next: open readings O1-O7, then controls); before that: **VOL1 C1 PASS: H confirmed on 5 held-out USD majors** (`d636862` .. C1 run): frozen H (run-1 fits,
 F-b levels) beats EWMA by 16.2% QLIKE on GBP/USD, USD/JPY, USD/CHF, USD/CAD, NZD/USD, 5 of 5, p < 1e-4; Amendments 13 (freeze),
@@ -664,7 +665,14 @@ file's first rows exactly.
    **Decision N11 (2026-12-03, user: as recommended): (a) consolidate**: merge `carry1-prereg`, one-page
    `docs/research/CARRY1_SUMMARY.md` + 2 figures (`analysis/carry1/make_figures.py`, checked against the run files), README
    status + Research section. Not taken now: (b) diversified carry over 8 currencies (needs a time split; spends the crosses),
-   (c) a rebalancing band (needs data other than the spent dev pairs), (d) end research. **Next: decision N12.**
+   (c) a rebalancing band (needs data other than the spent dev pairs), (d) end research. Merged to `main` (`ba7b2b0`).
+   (b) The Windows checkout of `main` rewrote CARRY1's LF files with CRLF; the rate-file hash guard fired (2 test errors);
+   `.gitattributes` now keeps `data/rates/**`, `analysis/carry1/**`, `tools/carry1.py` byte-exact (`e4a5d62`); after
+   re-checkout `tools/check_carry1_hashes.sh` OK on all 11 hashed files; tools 457 OK.
+   **Decision N12 (2026-12-03, user: as recommended): (d) close the research phase.** README rewritten to the current
+   record (instrument split with its use so far, the indicator / NNFX phase in one table, VOL1, CARRY1, reproduction).
+   Open for any later study, each needing its own pre-registration: diversified carry over 8 currencies (time split; would
+   spend the crosses), carry with a rebalancing band, the untested BTC hypotheses (PREM2 / PREM3, new data only).
    **Was the next step:** Decision N7, the next research question (planning chat, one decision at a time). Options in FINDINGS3: volatility
    (the one property that persists on every dev market) or stopping price-timing research on this dev set. Untested idea kept:
    reversal after > 3 sd 4h BTC moves (post-read subgroup, new data only). Not to be done: building a BTC trend template

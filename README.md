@@ -28,54 +28,25 @@ indicators**, and the **NNFX (No Nonsense Forex)** framework.
 - ✅ **VOL1: volatility forecaster confirmed on held-out markets** (2026-12-02)
 - ✅ **CARRY1: FX carry sized by the forecaster: gate failed after costs** (2026-12-03); controls showed the test's
   detection bound (Sharpe 0.6) before the real read
-- ⏳ Next: decided in [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md)
+- ⏹️ **Research phase closed** (decision N12, 2026-12-03): the confirmation crosses, XAU, XAG and WTI stay untouched, so a
+  later study can still be pre-registered against them; current state in [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md)
 
-> Sections below on indicator evaluation and strategy decisions describe the earlier, indicator-level phase; the
-> research records in `docs/research/` are current.
-
----
-
-## How Indicators Are Evaluated
-
-Two rules govern what enters the library and what makes it into a strategy.
-
-**1. An indicator is judged by what it does, not by what the article claims.**
-Lag, frequency response and bandwidth are measurable. The author's explanation of *why* it
-should work is not, and does not affect the decision. If an article claims cycle detection
-and the code is a linear filter, the library entry says filter.
-
-**2. Whether a component adds anything is a strategy-level question.**
-Correlation and lag can flag a candidate as redundant, but they can't prove it adds value.
-We need a backtest. For example, does a given C1 + C2 beat C1 alone?
 
 ---
 
 ## Instrument Universe
 
-The goal is to trade many instruments. The risk is that testing many instruments turns into
-shopping for one that works. So the instruments are split in two, and the split is fixed in
-advance.
+Testing many instruments can turn into shopping for one that works, so the instruments were split in two before any
+test, and the split never moved.
 
-| Set | Instruments | Role |
+| Set | Instruments | Use so far |
 |---|---|---|
-| **Development** | EUR/USD D1, BTC/USD H4, EUR/JPY D1, AUD/USD D1 | Where every decision gets made |
-| **Confirmation** | Remaining majors and crosses, plus XAU/USD, XAG/USD, WTI/USD | Where decisions get checked |
+| **Development** | EUR/USD D1, AUD/USD D1, EUR/JPY D1, BTC/USD H4 | Every decision was made here |
+| **Confirmation** | Other majors and crosses, XAU/USD, XAG/USD, WTI/USD | USD majors used once (VOL1, volatility only); crosses, metals and oil untouched |
 
-Say you are choosing a C1 confirmation indicator. Test the candidate on the development set.
-If it fails there, drop it. If it passes, run it on the confirmation set without changing
-anything — same parameters, no retuning. If it fails there, drop it too.
-
-**Why not just test everything.** Most FX pairs move together — EUR/USD, GBP/USD and AUD/USD
-all trade against the dollar, and they correlate at 0.6 to 0.9. So twenty pairs are not
-twenty separate tests. They are closer to four. Test enough of them and something will pass
-by luck. Metals and oil are in the confirmation set because they move for different reasons,
-so they are a real check.
-
-A component might work on FX and not on commodities. That would be worth knowing — but it
-has to be a question asked up front and not in retrospect.
-
-*EUR/JPY, AUD/USD, XAU, XAG and WTI aren't set up in Zorro yet. Until they are, measurements
-are two-asset.*
+A result reaches the confirmation set only after the system is frozen, and then runs once with nothing changed. FX pairs
+move together (dollar pairs correlate at roughly 0.6-0.9), so twenty pairs are far fewer than twenty independent tests;
+metals and oil are in the confirmation set because they move for other reasons.
 
 ---
 
@@ -83,95 +54,37 @@ are two-asset.*
 
 | Tool | Role |
 |------|------|
-| **Zorro Platform** (Light-C) | Indicator implementation, backtesting, live execution |
-| **Python / Jupyter / NumPy** | Statistical validation, surrogate testing, cross-asset analysis |
-| **Git / GitHub** | Version control, portfolio documentation |
-| **102 Ehlers TASC articles** | Primary source material |
+| **Zorro Platform** (Light-C) | Indicator implementation, NNFX template, trade simulation |
+| **Python / NumPy** | Independent reference engines, statistics, bootstraps, simulations, controls |
+| **Git / GitHub** | Version control; every criterion and result is a commit |
+| **102 Ehlers TASC articles** | Primary source for the indicators |
 
 ---
 
-## Indicator Library
+## The Indicator and NNFX Phase (2025-11 .. 2026-11)
 
-Validated on **EUR/USD D1 (2015–2024)** and **BTC/USD H4 (2020–2024)** with identical
-parameters — no per-asset retuning.
+**What was built.** Every indicator used in a strategy slot was checked against its source article by a reusable harness
+(known-answer inputs, negative controls that must fail, start-up behaviour): SuperSmoother 2- and 3-pole, Ultimate
+Smoother, HighPass, Roofing, MAMA / FAMA, FRAMA, Reflex, MESA Stochastic, Laguerre RSI, Fisher Transform and ATR(14).
+Several library files did not implement their cited source (shared state between calls, float32 constants, wrong
+windows) and were corrected; the rest of the library is implemented but not verified (`docs/PROJECT_STATE.md` §1.1). An
+NNFX template in Zorro was checked trade by trade against an independent Python engine, then on real EUR/USD data.
 
-| Indicators | Role | Status |
-|-----------|------|--------|
-| SuperSmoother 2-Pole, 3-Pole, Ultimate Smoother | Foundation filters | ✅ Library |
-| HighPassFilter, RoofingFilter, Decycler | Noise isolation / preprocessors | ✅ Library |
-| MAMA, FAMA | Baseline | ✅ **Strategy 1 Baseline: FAMA** |
-| CyberCycle, Elegant Oscillator (EBS) | C1/C2 candidates | ✅ Library — both classified as band-pass filters |
-| FRAMA, Laguerre Filter, DSMA | Baseline, smoothing | ✅ **Strategy 2 Baseline: FRAMA** |
-| Fisher Transform, Inverse Fisher, COG | C1 confirmation | ✅ **Fisher = C1, Strategy 1** |
-| Reflex, MESA Stochastic, ELI | C1/C2 confirmation | ✅ **MESA Stochastic = C1, Strategy 2**. ELI ❌ documented FAIL |
-| Recursive Median + RMO, Alpha-Beta Filter, Correlation Cycle | Noise reduction, C2 candidate | ⚠️ See below |
-| InstantTrendline, DominantCycle | Early implementations | ✅ Library |
+**What the tests found** (each pre-registered; full records in `docs/research/FINDINGS1-4`):
 
-### Recent outcomes
+| Study | Question | Result |
+|---|---|---|
+| PERF1 / PERF2 | Do the two NNFX strategies (FAMA + Fisher + Reflex; FRAMA + MESA Stochastic + Laguerre RSI) earn money on EUR/USD D1? | STOP: -0.030 and -0.048 R per signal at spread x2 (t -0.87, -1.18) |
+| NULL1 | Is that different from random entry timing under the same money management? | No: both at the 43rd-48th percentile of the random-timing null |
+| C1S1-S3 | Does any verified C1 indicator alone beat random timing on the 3 D1 FX pairs? | No: 1 of 6 passed on EUR/USD and failed on the other two; 0 survivors pooled |
+| PREM1-PREM3 | Is there directional memory to time at all (2-60 days FX, 8 h-60 days BTC, within volatility regimes)? | No horizon flagged above the measured detection bounds |
 
-| Indicator | Outcome |
-|---|---|
-| **Recursive Median (RM)** | The article says to use it on crypto because it ignores flash crashes. But BTC's big moves don't bounce back — they're real, not bad data. RM throws them out anyway, and tracks price worse than a plain EMA. **Only useful when the data itself is dirty.** |
-| **RMO** | **Dropped as a C2 candidate.** Correlation with MESA Stochastic was 0.799. The limit, set in advance, was 0.65. |
-| **Alpha-Beta Filter** | Doesn't smooth. It leads price by one bar, and above a gain of 0.246 it adds noise instead of removing it. |
-| **Correlation Cycle** | A linear filter. Implemented and measured. |
+The conclusion was to stop price-timing research on this development set and look for a premium that does not depend
+on timing price: hence VOL1 and CARRY1 below.
 
----
-
-## Strategy Decisions
-
-### Strategy 1: FAMA Baseline + Fisher C1 + Reflex C2 ⚠️
-
-| Component | Indicator | Status |
-|-----------|-----------|--------|
-| Baseline | FAMA | ✅ Locked |
-| C1 | Fisher Transform (Period=10) | ✅ Locked |
-| C2 | Reflex (Length=20) | ⚠️ **FLAGGED — open question** |
-| ATR / Exit | TBD | — |
-
-> **Why Reflex is flagged.** It was picked for being a different kind of filter than Fisher.
-> Later measurement showed correlation with Fisher is about 0.60 on both assets — high
-> enough to worry about, not high enough to disqualify.
->
-> A rough test of whether it actually helps gave opposite answers on the two assets: it
-> improved EUR/USD and hurt BTC/USD. That test was crude — no entry rules, no costs — so it
-> isn't grounds to remove Reflex. It is grounds to stop treating the slot as settled until
-> there's a real backtest.
-
-### Strategy 2: FRAMA Baseline + MESA Stochastic C1 ⚠️
-
-| Component | Indicator | Status |
-|-----------|-----------|--------|
-| Baseline | FRAMA | ✅ Locked |
-| C1 | MESA Stochastic (20, 48, 10) | ✅ Locked |
-| C2 | **OPEN** | ⚠️ No candidate accepted |
-| Exit | TBD | — |
-
-**Why two strategies:** FAMA (phase-locked adaptive) and FRAMA (fractal adaptive) use
-fundamentally different adaptation mechanisms — diversification by mechanism, not by
-parameter. Extended to C1 selection: Strategy 2 shares no confirmation indicator with
-Strategy 1.
-
-### Why both C2 slots are open
-
-The original plan was to pick C2 by correlation: if it correlates too much with C1, it's
-redundant.
-
-Reflex showed the flaw. Same correlation with Fisher on both assets — around 0.60 — but it
-helped on one and hurt on the other. Correlation can't tell those two cases apart, so it
-can't be the deciding test.
-
-The criterion was rewritten before any new data was produced, and now has two stages:
-
-- **C-3a — correlation.** A warning, not a verdict.
-- **C-3b — does adding C2 make the strategy better?** Backtest the strategy with C1 alone,
-  then again with C1 + C2, on data the parameters were never fitted to, with spreads and
-  commissions included. If the C1 + C2 version doesn't come out ahead on every development
-  instrument, C2 is out. **This decides.**
-
-C-3b needs a working backtest, which doesn't exist yet. That's why both slots are open.
-
-📄 [`docs/indicators/C2_Selection_Criteria_PreRegistered.md`](docs/indicators/C2_Selection_Criteria_PreRegistered.md)
+**Earlier indicator-level findings that carried forward:** an indicator is judged by what it measurably does (lag,
+frequency response), not by what its article claims; correlation between indicators flags redundancy but cannot show
+that a component adds value; and the sources contain errors (Ehlers' 2015 "pink noise" measurement is brown noise).
 
 ---
 
@@ -284,18 +197,18 @@ doesn't ask that.
 
 ```
 fx-trading-systems/
-├── indicators/ehlers/          # DSP indicators (Light-C)
-├── strategies/tests/           # Zorro test scripts — one per indicator
-├── analysis/
-│   ├── null_tests/             # Surrogate-data harnesses (reproducible, seeded)
-│   ├── notebooks/              # Jupyter validation notebooks
-│   └── scripts/                # Shared Python utilities
+├── indicators/ehlers/, nnfx/   # DSP indicators and ATR (Light-C), verified files listed in PROJECT_STATE §1.1
+├── strategies/template/        # NNFX template (Zorro)
+├── strategies/tests/           # Zorro test and probe scripts
+├── tools/                      # Python: reference engines, study code (vol1.py, carry1.py, ...), tests/
+├── analysis/                   # Per-study run records and results (harness, template, prem1-3, vol1, carry1, ...)
+├── data/rates/                 # OECD interest-rate series used by CARRY1 (other market data stays local)
 ├── docs/
-│   ├── ZORRO_LIGHTC_GOTCHAS.md # Platform reference — silent-failure modes marked
-│   ├── indicators/             # Theory, criteria, findings, decisions
-│   ├── research/               # Surrogate testing and scope decisions
-│   ├── roadmap/                # Program roadmap (versioned)
-│   └── weekly_reports/         # Weekly progress notes
+│   ├── PROJECT_STATE.md        # Current state, decisions N1-N12, every result
+│   ├── preregistration/        # Criteria committed before each test, with dated amendments
+│   ├── research/               # FINDINGS 1-6, VOL1 / CARRY1 summaries, figures
+│   ├── harness/, template/     # Indicator source reviews; template decisions
+│   └── ZORRO_LIGHTC_GOTCHAS.md # Platform reference: silent-failure modes
 └── research/articles/          # 102 Ehlers TASC articles
 ```
 
@@ -303,18 +216,20 @@ fx-trading-systems/
 
 ## Reproducibility
 
-Surrogate harnesses use fixed seeds and regenerate the published figures exactly:
-
 ```bash
-cd analysis/null_tests
-python run_experiment.py                 # spectral prominence
-python phase_coherence_null_test.py      # phase coherence + periodogram
+python -m unittest discover -s tools/tests     # 457 tests, synthetic data only
+python analysis/vol1/make_figures.py            # VOL1 figures, from committed result files
+python analysis/carry1/make_figures.py          # CARRY1 figures, from committed result files
+bash tools/check_carry1_hashes.sh               # CARRY1 rate and result files match their recorded hashes
+cd analysis/null_tests && python run_experiment.py   # cycle-premise surrogate test (seeded)
 ```
+
+Real-data runs are deliberately one-shot: each refuses to run again once its output exists, and every input is hashed in
+its run record.
 
 Every claim above traces to a commit. Predictions carry timestamps preceding the data
 that tested them.
 
 ---
 
-*Systematic trading is built one indicator at a time — and every component has to earn
-its slot.*
+*Every component has to earn its slot, and every result has to survive a test that could have failed it.*
